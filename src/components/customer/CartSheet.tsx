@@ -248,7 +248,7 @@ export default function CartSheet({ open, onClose, onPlaced, onRollback }: Props
                         {/* The chosen size's own photo (transparent PNG → contain);
                             the product cover shows every size together, so it is only
                             the fallback for a line without a sized photo. */}
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={lineImage(l.product, l.variant)}
                           alt=""
                           className={`h-14 w-14 rounded-xl ${l.variant?.image_url ? 'object-contain' : 'object-cover'}`}
@@ -294,7 +294,7 @@ export default function CartSheet({ open, onClose, onPlaced, onRollback }: Props
                               </span>
                             )}
                             {opt.img ? (
-                              <img src={opt.img} alt="" className={`h-7 w-7 object-contain ${selected ? 'invert' : ''}`} />
+                              <img loading="lazy" decoding="async" src={opt.img} alt="" className={`h-7 w-7 object-contain ${selected ? 'invert' : ''}`} />
                             ) : (
                               opt.Icon && <opt.Icon size={22} />
                             )}

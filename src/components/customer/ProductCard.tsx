@@ -49,6 +49,7 @@ export default function ProductCard({ product, onOpen, onQuickAdd }: Props) {
             src={product.image_url}
             alt={product.name}
             loading="lazy"
+            decoding="async"
             className="food-photo h-full w-full object-cover transition duration-500 group-hover:scale-105"
           />
         ) : (

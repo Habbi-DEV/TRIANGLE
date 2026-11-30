@@ -93,7 +93,7 @@ export default function ProductSheet({ product, onClose, onAdd }: Props) {
           >
             <div className="relative h-52 shrink-0 bg-orange-100">
               {photos.length > 0 && (
-                <img src={photos[photoIdx]} alt={product.name} className="h-full w-full object-cover" />
+                <img loading="lazy" decoding="async" src={photos[photoIdx]} alt={product.name} className="h-full w-full object-cover" />
               )}
               <button
                 onClick={onClose}
@@ -187,7 +187,7 @@ export default function ProductSheet({ product, onClose, onAdd }: Props) {
                               hugging the photo's own silhouette. */}
                           <span className="flex h-14 w-14 items-center justify-center">
                             {v.image_url ? (
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={v.image_url}
                                 alt=""
                                 className="h-14 w-14 object-contain transition-[filter] duration-200"
@@ -234,7 +234,7 @@ export default function ProductSheet({ product, onClose, onAdd }: Props) {
                               real silhouette instead of this box's rectangle. */}
                           <span className="flex h-14 w-14 items-center justify-center">
                             {s.image_url ? (
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={s.image_url}
                                 alt=""
                                 className="h-14 w-14 object-contain transition-[filter] duration-200"
@@ -280,7 +280,7 @@ export default function ProductSheet({ product, onClose, onAdd }: Props) {
                               silhouette instead of a rectangle. */}
                           <span className="flex h-14 w-14 items-center justify-center">
                             {s.image_url ? (
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={s.image_url}
                                 alt=""
                                 className="h-14 w-14 object-contain transition-[filter] duration-200"

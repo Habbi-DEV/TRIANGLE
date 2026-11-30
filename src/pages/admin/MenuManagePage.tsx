@@ -3,6 +3,7 @@ import { Droplet, ImagePlus, Layers, Link2, Package, Pencil, Plus, Trash2, X } f
 import type { Category, Product, ProductImage, ProductVariant, Promotion, Sauce, Settings, Supplement } from '../../lib/types';
 import { api } from '../../lib/api';
 import supabase from '../../lib/supabase';
+import { optimizeImage } from '../../lib/imageCompress';
 import { money } from '../../lib/format';
 import { setCachedSettings, useSettings } from '../../lib/settings';
 import { useLang } from '../../lib/i18n';
@@ -262,6 +263,7 @@ export default function MenuManagePage() {
     setUploadingAllIcon(true);
     setError('');
     try {
+      file = await optimizeImage(file, 600);
       const base64: string = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -292,6 +294,7 @@ export default function MenuManagePage() {
     setUploadingCategoryPhoto(target);
     setError('');
     try {
+      file = await optimizeImage(file, 600);
       const base64: string = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -329,6 +332,7 @@ export default function MenuManagePage() {
     setUploadingPromotion(true);
     setError('');
     try {
+      file = await optimizeImage(file, 1600);
       const base64: string = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -371,6 +375,7 @@ export default function MenuManagePage() {
     setUploading(true);
     setError('');
     try {
+      file = await optimizeImage(file, 1200);
       const reader = new FileReader();
       reader.onload = async () => {
         try {
@@ -408,7 +413,8 @@ export default function MenuManagePage() {
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
-      for (const file of Array.from(files)) {
+      for (const original of Array.from(files)) {
+        const file = await optimizeImage(original, 1200);
         const base64: string = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -522,6 +528,7 @@ export default function MenuManagePage() {
     setUploadingVariantPhoto(target);
     setError('');
     try {
+      file = await optimizeImage(file, 600);
       const base64: string = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -557,6 +564,7 @@ export default function MenuManagePage() {
     setUploadingSaucePhoto(target);
     setError('');
     try {
+      file = await optimizeImage(file, 600);
       const base64: string = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -620,6 +628,7 @@ export default function MenuManagePage() {
     setUploadingSupplementPhoto(target);
     setError('');
     try {
+      file = await optimizeImage(file, 600);
       const base64: string = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);

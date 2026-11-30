@@ -5,6 +5,7 @@ import {
 import type { Settings } from '../../lib/types';
 import { api } from '../../lib/api';
 import supabase from '../../lib/supabase';
+import { optimizeImage } from '../../lib/imageCompress';
 import { getCachedSettings, setCachedSettings } from '../../lib/settings';
 import { BRAND_PRESETS, DEFAULT_BRAND, applyBrandTheme, buildBrandTheme, isLightColor } from '../../lib/brand';
 import { useLang } from '../../lib/i18n';
@@ -257,6 +258,7 @@ export default function SettingsPage() {
     setUploading(key);
     setError('');
     try {
+      file = await optimizeImage(file, 512);
       const base64: string = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);

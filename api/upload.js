@@ -71,7 +71,7 @@ export default async function handler(req, res) {
     if (safeName.includes('..')) return res.status(400).json({ error: 'Invalid file name' });
 
     const { error } = await supabase.storage.from('menu-images')
-      .upload(safeName, buffer, { contentType: resolvedType, upsert: false });
+      .upload(safeName, buffer, { contentType: resolvedType, upsert: false, cacheControl: '31536000' });
     if (error) return internalError(res, error, 'upload');
     await audit(supabase, { actorId: admin.id, action: 'media.upload', entity: 'storage', entityId: safeName });
 
