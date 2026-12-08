@@ -1,0 +1,84 @@
+name: Supabase Storage WebP migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Start with dry-run. Apply changes only after reviewing a successful dry-run."
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - apply
+        default: dry-run
+      batch_size:
+        description: "Maximum images per apply run (1-5)"
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+          - "5"
+        default: "5"
+      confirmation:
+        description: 'For apply only, enter exactly: CONFIRM_PRODUCTION_MIGRATION'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-webp-storage-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Run controlled WebP migration
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate requested mode
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [ "$MODE" = "apply" ] && [ "$CONFIRMATION" != "CONFIRM_PRODUCTION_MIGRATION" ]; then
+            echo "::error::Apply mode requires the exact confirmation phrase."
+            exit 1
+          fi
+
+      - name: Check out protected default branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run dry-run or one apply batch
+        env:
+          MODE: ${{ inputs.mode }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_STORAGE_BUCKET: menu-images
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::error::Required GitHub Actions secrets are missing."
+            exit 1
+          fi
+
+          if [ "$MODE" = "apply" ]; then
+            node scripts/migrate-storage-images-webp.mjs --apply --limit="$BATCH_SIZE"
+          else
+            node scripts/migrate-storage-images-webp.mjs
+          fi
