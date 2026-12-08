@@ -1,40 +1,70 @@
 /**
- * Client-side image optimizer. Runs in the admin's browser BEFORE the file is
- * sent to /api/upload, so Supabase Storage (free plan: 1 GB storage / 5 GB
- * egress) only ever receives a small WebP instead of a multi-MB camera photo.
+ * Client-side image optimizer.
  *
- * - Resizes so the longest side is <= maxDim (never upscales).
- * - Re-encodes as WebP (keeps transparency for logos / PNG cut-outs).
- * - Falls back to the ORIGINAL file if anything fails (HEIC, animated GIF,
- *   old browser) or if the result would be larger than the original.
+ * Static raster images are always re-encoded as WebP before upload.
+ * Animated GIFs are intentionally preserved so their animation is not lost.
+ * Unsupported formats / browser encoding failures throw an explicit error;
+ * they are never silently uploaded in their original format.
  */
-export async function optimizeImage(file: File, maxDim = 1200, quality = 0.82): Promise<File> {
-  try {
-    if (!file.type.startsWith('image/')) return file;
-    if (file.type === 'image/gif') return file; // may be animated — leave untouched
+export async function optimizeImage(
+  file: File,
+  maxDim = 1200,
+  quality = 0.82,
+): Promise<File> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('The selected file is not an image.');
+  }
 
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  // Preserve animation; the upload API explicitly permits GIF as an exception.
+  if (file.type === 'image/gif') return file;
+
+  let bitmap: ImageBitmap | undefined;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+
     const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-    const w = Math.max(1, Math.round(bitmap.width * scale));
-    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
 
     const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return file;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bitmap, 0, 0, w, h);
-    bitmap.close?.();
+    canvas.width = width;
+    canvas.height = height;
 
-    const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
-    // Browsers that can't encode WebP silently return PNG — don't use that.
-    if (!blob || blob.type !== 'image/webp') return file;
-    if (blob.size >= file.size && scale === 1) return file;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Your browser could not prepare this image for conversion.');
 
-    const base = file.name.replace(/\.[^.]+$/, '') || 'image';
-    return new File([blob], `${base}.webp`, { type: 'image/webp' });
-  } catch {
-    return file;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    // Canvas starts transparent; drawing PNG/WebP transparency preserves alpha.
+    context.drawImage(bitmap, 0, 0, width, height);
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((result) => {
+        if (!result) {
+          reject(new Error('WebP conversion failed in this browser.'));
+          return;
+        }
+        if (result.type !== 'image/webp') {
+          reject(new Error('This browser does not support WebP image conversion.'));
+          return;
+        }
+        resolve(result);
+      }, 'image/webp', quality);
+    });
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
+    return new File([blob], `${baseName}.webp`, {
+      type: 'image/webp',
+      lastModified: Date.now(),
+    });
+  } catch (error) {
+    if (error instanceof Error && /WebP|browser|image|convert|prepare/i.test(error.message)) {
+      throw error;
+    }
+    throw new Error(
+      'Could not convert this image to WebP. Please use a supported JPG or PNG image, or try another browser.',
+    );
+  } finally {
+    bitmap?.close();
   }
 }
