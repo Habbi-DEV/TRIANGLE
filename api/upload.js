@@ -61,6 +61,11 @@ export default async function handler(req, res) {
     if (!hasValidSignature(buffer, ext)) {
       return res.status(400).json({ error: 'File content does not match its extension and MIME type' });
     }
+    // Retain the existing defense against obvious script / polyglot payloads.
+    const head = buffer.subarray(0, 512).toString('latin1').toLowerCase();
+    if (head.includes('<script') || head.includes('<html') || head.includes('<?php')) {
+      return res.status(400).json({ error: 'Suspicious file content rejected' });
+    }
 
     const base = String(fileName).split('/').pop().replace(/[^a-zA-Z0-9.\-_]/g, '_').slice(0, 100);
     const safeName = `${targetFolder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${base}`;
