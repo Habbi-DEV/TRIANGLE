@@ -1,7 +1,8 @@
 /**
  * Safe Supabase Storage raster-to-WebP migration.
  * Dry run: node scripts/migrate-storage-images-webp.mjs
- * Apply:   node scripts/migrate-storage-images-webp.mjs --apply
+ * Apply in batches of 5: node scripts/migrate-storage-images-webp.mjs --apply
+ * Custom batch size (1-50): node scripts/migrate-storage-images-webp.mjs --apply --limit=10
  *
  * Requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
  * Uses the existing sharp and @supabase/supabase-js dependencies.
@@ -15,6 +16,11 @@ const MAX_EDGE = 1200;
 const QUALITY = 82;
 const PAGE_SIZE = 100;
 const APPLY = process.argv.includes('--apply');
+const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
+const BATCH_LIMIT = limitArg ? Number(limitArg.split('=')[1]) : 5;
+if (!Number.isInteger(BATCH_LIMIT) || BATCH_LIMIT < 1 || BATCH_LIMIT > 50) {
+  throw new Error('--limit must be an integer between 1 and 50');
+}
 
 const TABLE_COLUMNS = [
   ['products', 'image_url'],
@@ -132,15 +138,17 @@ async function main() {
   const objects = results[0];
   const references = results[1];
   const existingPaths = new Set(objects.map((object) => object.path));
-  const candidates = objects.filter((object) =>
+  const allCandidates = objects.filter((object) =>
     /\.(png|jpe?g)$/i.test(object.path) && references.has(object.path)
   );
+  const candidates = APPLY ? allCandidates.slice(0, BATCH_LIMIT) : allCandidates;
   const unreferenced = objects.filter((object) =>
     /\.(png|jpe?g)$/i.test(object.path) && !references.has(object.path)
   );
 
   console.log('Objects found: ' + objects.length);
-  console.log('Referenced PNG/JPG/JPEG candidates: ' + candidates.length);
+  console.log('Referenced PNG/JPG/JPEG candidates: ' + allCandidates.length);
+  if (APPLY) console.log('This batch will process at most: ' + BATCH_LIMIT);
   console.log('Unreferenced raster files (left untouched): ' + unreferenced.length);
 
   let sourceBytes = 0;
@@ -153,40 +161,42 @@ async function main() {
     const refs = references.get(object.path) || [];
     sourceBytes += object.size;
 
-    if (existingPaths.has(targetPath)) {
-      console.log('SKIP target already exists: ' + object.path + ' -> ' + targetPath);
-      skipped++;
-      continue;
-    }
-
     if (!APPLY) {
       console.log('PLAN ' + object.path + ' (' + object.size + ' bytes) -> ' + targetPath + '; refs=' + refs.length);
       continue;
     }
 
-    const download = await client.storage.from(BUCKET).download(object.path);
-    if (download.error || !download.data) {
-      throw new Error('Download failed for ' + object.path + ': ' + (download.error && download.error.message || 'empty response'));
-    }
-    const input = Buffer.from(await download.data.arrayBuffer());
-    const output = await sharp(input, { failOn: 'error' })
-      .rotate()
-      .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: QUALITY, effort: 5 })
-      .toBuffer();
+    let outputBytes = 0;
+    if (!existingPaths.has(targetPath)) {
+      const download = await client.storage.from(BUCKET).download(object.path);
+      if (download.error || !download.data) {
+        throw new Error('Download failed for ' + object.path + ': ' + (download.error && download.error.message || 'empty response'));
+      }
+      const input = Buffer.from(await download.data.arrayBuffer());
+      const output = await sharp(input, { failOn: 'error' })
+        .rotate()
+        .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: QUALITY, effort: 5 })
+        .toBuffer();
 
-    if (output.length >= input.length) {
-      console.log('SKIP no size benefit: ' + object.path + ' (' + input.length + ' -> ' + output.length + ' bytes)');
-      skipped++;
-      continue;
-    }
+      if (output.length >= input.length) {
+        console.log('SKIP no size benefit: ' + object.path + ' (' + input.length + ' -> ' + output.length + ' bytes)');
+        skipped++;
+        continue;
+      }
 
-    const upload = await client.storage.from(BUCKET).upload(targetPath, output, {
-      contentType: 'image/webp',
-      cacheControl: '31536000',
-      upsert: false,
-    });
-    if (upload.error) throw new Error('WebP upload failed for ' + targetPath + ': ' + upload.error.message);
+      const upload = await client.storage.from(BUCKET).upload(targetPath, output, {
+        contentType: 'image/webp',
+        cacheControl: '31536000',
+        upsert: false,
+      });
+      if (upload.error) throw new Error('WebP upload failed for ' + targetPath + ': ' + upload.error.message);
+      outputBytes = output.length;
+      existingPaths.add(targetPath);
+    } else {
+      // Resume safely if an earlier run uploaded WebP but stopped before updating DB references.
+      console.log('RESUME existing WebP target: ' + targetPath);
+    }
 
     const publicResult = client.storage.from(BUCKET).getPublicUrl(targetPath);
     const updatedRows = await updateReferences(client, refs, publicResult.data.publicUrl);
@@ -202,9 +212,9 @@ async function main() {
     }
 
     converted++;
-    webpBytes += output.length;
+    webpBytes += outputBytes;
     existingPaths.add(targetPath);
-    console.log('OK ' + object.path + ': ' + input.length + ' -> ' + output.length + ' bytes; DB rows updated=' + updatedRows);
+    console.log('OK ' + object.path + ' -> ' + targetPath + '; new WebP bytes=' + outputBytes + '; DB rows updated=' + updatedRows);
   }
 
   console.log('\nSummary');
