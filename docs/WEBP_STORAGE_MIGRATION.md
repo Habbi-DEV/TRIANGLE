@@ -1,6 +1,6 @@
 # Supabase Storage WebP migration
 
-This is a **manual, local maintenance task** for the `menu-images` bucket. It is not part of the app runtime and must not be deployed as a public API.
+This is a **manual maintenance task** for the `menu-images` bucket. The script is not part of the app runtime and must not be deployed as a public API. It can be run locally by a maintainer or through the repository's manually dispatched GitHub Actions workflow.
 
 ## Safety model
 
@@ -10,8 +10,8 @@ This is a **manual, local maintenance task** for the `menu-images` bucket. It is
 - New files use the same storage path with a `.webp` extension.
 - Database URLs are changed only after the WebP object is downloaded back and validated.
 - Original objects are never deleted.
-- Apply mode handles five objects per invocation by default and can be resumed by running it again.
-- If a same-name WebP destination already exists, the script skips that source and leaves its database references unchanged. This avoids accidentally linking an old image to an unrelated pre-existing WebP file.
+- Apply mode handles five objects per invocation by default. If a previous run uploaded a WebP but stopped before updating the database, a later run resumes only when the existing WebP is byte-for-byte identical to a fresh conversion of that source.
+- If a same-name WebP destination already exists but differs from the fresh conversion, the script skips that source and leaves its database references unchanged. This avoids accidentally linking an old image to an unrelated pre-existing WebP file.
 
 ## Requirements
 
