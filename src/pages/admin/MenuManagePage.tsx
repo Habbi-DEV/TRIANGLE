@@ -400,7 +400,8 @@ export default function MenuManagePage() {
         }
       };
       reader.readAsDataURL(file);
-    } catch {
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('common.upload_failed'));
       setUploading(false);
     }
   };
