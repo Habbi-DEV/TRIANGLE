@@ -38,6 +38,7 @@ jobs:
   migrate:
     name: Run controlled WebP migration
     if: github.ref == 'refs/heads/main'
+    environment: supabase-migration
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
