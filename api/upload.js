@@ -68,7 +68,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Suspicious file content rejected' });
     }
 
-    const base = String(fileName).split('/').pop().replace(/[^a-zA-Z0-9.\\-_]/g, '_').slice(0, 100);
+    const base = String(fileName).split('/').pop().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
     const safeName = `${targetFolder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${base}`;
     if (safeName.includes('..')) return res.status(400).json({ error: 'Invalid file name' });
 
