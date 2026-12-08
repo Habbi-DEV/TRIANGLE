@@ -11,7 +11,7 @@ This is a **manual, local maintenance task** for the `menu-images` bucket. It is
 - Database URLs are changed only after the WebP object is downloaded back and validated.
 - Original objects are never deleted.
 - Apply mode handles five objects per invocation by default and can be resumed by running it again.
-- If a WebP destination already exists, the script validates it and resumes the reference update instead of overwriting it.
+- If a same-name WebP destination already exists, the script skips that source and leaves its database references unchanged. This avoids accidentally linking an old image to an unrelated pre-existing WebP file.
 
 ## Requirements
 
