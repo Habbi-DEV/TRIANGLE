@@ -198,12 +198,26 @@ async function main() {
       console.log('RESUME existing WebP target: ' + targetPath);
     }
 
-    const publicResult = client.storage.from(BUCKET).getPublicUrl(targetPath);
-    const updatedRows = await updateReferences(client, refs, publicResult.data.publicUrl);
+    // Validate the destination object even when resuming after a previous partial run.
+    const targetDownload = await client.storage.from(BUCKET).download(targetPath);
+    if (targetDownload.error || !targetDownload.data) {
+      throw new Error('Destination WebP is missing or unreadable: ' + targetPath);
+    }
+    const targetBuffer = Buffer.from(await targetDownload.data.arrayBuffer());
+    const targetMetadata = await sharp(targetBuffer, { failOn: 'error' }).metadata();
+    if (targetMetadata.format !== 'webp') {
+      throw new Error('Destination is not a valid WebP image: ' + targetPath);
+    }
 
-    for (const ref of refs) {
+    const publicResult = client.storage.from(BUCKET).getPublicUrl(targetPath);
+    const uniqueRefs = [...new Map(refs.map((ref) => [
+      ref.table + '|' + ref.column + '|' + ref.url, ref,
+    ])).values()];
+    const updatedRows = await updateReferences(client, uniqueRefs, publicResult.data.publicUrl);
+
+    for (const ref of uniqueRefs) {
       const verify = await client.from(ref.table)
-        .select('id', { count: 'exact', head: true })
+        .select('*', { count: 'exact', head: true })
         .eq(ref.column, ref.url);
       if (verify.error) throw new Error('Reference verification failed: ' + verify.error.message);
       if (verify.count) {
