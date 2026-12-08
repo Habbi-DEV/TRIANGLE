@@ -112,18 +112,16 @@ function toWebpPath(path) {
 }
 
 async function updateReferences(client, refs, newUrl) {
-  let updated = 0;
   for (const ref of refs) {
+    // Do not request a specific primary-key column: the referenced tables may
+    // use different primary keys, or a settings table may not expose an "id".
     const result = await client.from(ref.table)
       .update({ [ref.column]: newUrl })
-      .eq(ref.column, ref.url)
-      .select('id');
+      .eq(ref.column, ref.url);
     if (result.error) {
       throw new Error('DB update failed for ' + ref.table + '.' + ref.column + ': ' + result.error.message);
     }
-    updated += (result.data || []).length;
   }
-  return updated;
 }
 
 async function main() {
@@ -213,7 +211,7 @@ async function main() {
     const uniqueRefs = [...new Map(refs.map((ref) => [
       ref.table + '|' + ref.column + '|' + ref.url, ref,
     ])).values()];
-    const updatedRows = await updateReferences(client, uniqueRefs, publicResult.data.publicUrl);
+    await updateReferences(client, uniqueRefs, publicResult.data.publicUrl);
 
     for (const ref of uniqueRefs) {
       const verify = await client.from(ref.table)
@@ -228,7 +226,7 @@ async function main() {
     converted++;
     webpBytes += outputBytes;
     existingPaths.add(targetPath);
-    console.log('OK ' + object.path + ' -> ' + targetPath + '; new WebP bytes=' + outputBytes + '; DB rows updated=' + updatedRows);
+    console.log('OK ' + object.path + ' -> ' + targetPath + '; new WebP bytes=' + outputBytes + '; DB references updated and verified');
   }
 
   console.log('\nSummary');
