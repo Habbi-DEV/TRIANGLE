@@ -6,7 +6,8 @@ const EXT_MIME = {
   gif: 'image/gif',
   webp: 'image/webp',
 };
-// Keep the raw image below 3 MB so its Base64 JSON payload stays below Vercel's 4.5 MB request-body limit.\nconst MAX_BYTES = 3 * 1024 * 1024;
+// Keep the raw image below 3 MB so its Base64 JSON payload stays below Vercel's 4.5 MB request-body limit.
+const MAX_BYTES = 3 * 1024 * 1024;
 const ALLOWED_FOLDERS = new Set(['Banniere', 'Categories', 'Logo', 'Menu Triangle', 'Sauces', 'Supplements', 'Variants']);
 const DEFAULT_FOLDER = 'Menu Triangle';
 
@@ -56,7 +57,7 @@ export default async function handler(req, res) {
     } catch {
       return res.status(400).json({ error: 'Invalid file encoding' });
     }
-    if (buffer.length > MAX_BYTES) return res.status(413).json({ error: 'Image is too large (max 5 MB)' });
+    if (buffer.length > MAX_BYTES) return res.status(413).json({ error: 'Image is too large (max 3 MB)' });
     if (buffer.length === 0) return res.status(400).json({ error: 'Empty file' });
     if (!hasValidSignature(buffer, ext)) {
       return res.status(400).json({ error: 'File content does not match its extension and MIME type' });
@@ -67,7 +68,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Suspicious file content rejected' });
     }
 
-    const base = String(fileName).split('/').pop().replace(/[^a-zA-Z0-9.\-_]/g, '_').slice(0, 100);
+    const base = String(fileName).split('/').pop().replace(/[^a-zA-Z0-9.\\-_]/g, '_').slice(0, 100);
     const safeName = `${targetFolder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${base}`;
     if (safeName.includes('..')) return res.status(400).json({ error: 'Invalid file name' });
 
