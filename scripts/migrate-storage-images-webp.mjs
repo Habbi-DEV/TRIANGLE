@@ -80,14 +80,22 @@ async function collectReferences(client) {
   for (const pair of TABLE_COLUMNS) {
     const table = pair[0];
     const column = pair[1];
-    const result = await client.from(table).select(column).not(column, 'is', null);
-    if (result.error) throw new Error('Could not read ' + table + '.' + column + ': ' + result.error.message);
-    for (const row of result.data || []) {
-      const url = row[column];
-      const path = storagePathFromUrl(url);
-      if (!path) continue;
-      if (!byPath.has(path)) byPath.set(path, []);
-      byPath.get(path).push({ table, column, url });
+    // Explicit range pagination avoids PostgREST's default max-row cap.
+    for (let offset = 0; ; offset += 500) {
+      const result = await client.from(table)
+        .select(column)
+        .not(column, 'is', null)
+        .range(offset, offset + 499);
+      if (result.error) throw new Error('Could not read ' + table + '.' + column + ': ' + result.error.message);
+      const rows = result.data || [];
+      for (const row of rows) {
+        const url = row[column];
+        const path = storagePathFromUrl(url);
+        if (!path) continue;
+        if (!byPath.has(path)) byPath.set(path, []);
+        byPath.get(path).push({ table, column, url });
+      }
+      if (rows.length < 500) break;
     }
   }
   return byPath;
