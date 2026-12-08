@@ -165,14 +165,6 @@ async function main() {
     }
 
     let outputBytes = 0;
-    // Never assume an existing same-name WebP was created from this source.
-    // It may be an unrelated image; skip it rather than repointing database rows.
-    if (existingPaths.has(targetPath)) {
-      console.log('SKIP destination already exists; manual review required: ' + targetPath);
-      skipped++;
-      continue;
-    }
-
     const download = await client.storage.from(BUCKET).download(object.path);
     if (download.error || !download.data) {
       throw new Error('Download failed for ' + object.path + ': ' + (download.error && download.error.message || 'empty response'));
@@ -190,16 +182,32 @@ async function main() {
       continue;
     }
 
-    const upload = await client.storage.from(BUCKET).upload(targetPath, output, {
-      contentType: 'image/webp',
-      cacheControl: '31536000',
-      upsert: false,
-    });
-    if (upload.error) throw new Error('WebP upload failed for ' + targetPath + ': ' + upload.error.message);
-    outputBytes = output.length;
-    existingPaths.add(targetPath);
+    if (existingPaths.has(targetPath)) {
+      // Resume only when the existing destination is byte-for-byte identical
+      // to the deterministic conversion of this exact source image.
+      const existingDownload = await client.storage.from(BUCKET).download(targetPath);
+      if (existingDownload.error || !existingDownload.data) {
+        throw new Error('Existing destination cannot be verified: ' + targetPath);
+      }
+      const existingBuffer = Buffer.from(await existingDownload.data.arrayBuffer());
+      if (!existingBuffer.equals(output)) {
+        console.log('SKIP destination collision; existing WebP differs from source conversion: ' + targetPath);
+        skipped++;
+        continue;
+      }
+      console.log('RESUME verified matching WebP destination: ' + targetPath);
+    } else {
+      const upload = await client.storage.from(BUCKET).upload(targetPath, output, {
+        contentType: 'image/webp',
+        cacheControl: '31536000',
+        upsert: false,
+      });
+      if (upload.error) throw new Error('WebP upload failed for ' + targetPath + ': ' + upload.error.message);
+      existingPaths.add(targetPath);
+      outputBytes = output.length;
+    }
 
-    // Validate the newly uploaded destination before changing any database URL.
+    // Validate the destination before changing any database URL.
     const targetDownload = await client.storage.from(BUCKET).download(targetPath);
     if (targetDownload.error || !targetDownload.data) {
       throw new Error('Destination WebP is missing or unreadable: ' + targetPath);
