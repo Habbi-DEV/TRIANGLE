@@ -6,7 +6,7 @@ const EXT_MIME = {
   gif: 'image/gif',
   webp: 'image/webp',
 };
-const MAX_BYTES = 5 * 1024 * 1024;
+// Keep the raw image below 3 MB so its Base64 JSON payload stays below Vercel's 4.5 MB request-body limit.\nconst MAX_BYTES = 3 * 1024 * 1024;
 const ALLOWED_FOLDERS = new Set(['Banniere', 'Categories', 'Logo', 'Menu Triangle', 'Sauces', 'Supplements', 'Variants']);
 const DEFAULT_FOLDER = 'Menu Triangle';
 
@@ -37,7 +37,7 @@ export default async function handler(req, res) {
     const { fileName, fileBase64, contentType, folder } = req.body || {};
     if (!fileName || !fileBase64) return res.status(400).json({ error: 'fileName and fileBase64 are required' });
     if (typeof fileBase64 !== 'string' || fileBase64.length > Math.ceil(MAX_BYTES * 4 / 3) + 1024) {
-      return res.status(413).json({ error: 'Image is too large (max 5 MB)' });
+      return res.status(413).json({ error: 'Image is too large (max 3 MB)' });
     }
 
     const targetFolder = ALLOWED_FOLDERS.has(folder) ? folder : DEFAULT_FOLDER;
