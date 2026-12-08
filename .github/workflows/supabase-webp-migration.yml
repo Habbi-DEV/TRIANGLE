@@ -37,7 +37,8 @@ concurrency:
 jobs:
   migrate:
     name: Run controlled WebP migration
-    if: github.ref == 'refs/heads/main'
+    # Only the repository owner may dispatch this production migration.
+    if: github.ref == 'refs/heads/main' && github.actor == 'Habbi-DEV'
     environment: supabase-migration
     runs-on: ubuntu-latest
     timeout-minutes: 30
