@@ -165,38 +165,41 @@ async function main() {
     }
 
     let outputBytes = 0;
-    if (!existingPaths.has(targetPath)) {
-      const download = await client.storage.from(BUCKET).download(object.path);
-      if (download.error || !download.data) {
-        throw new Error('Download failed for ' + object.path + ': ' + (download.error && download.error.message || 'empty response'));
-      }
-      const input = Buffer.from(await download.data.arrayBuffer());
-      const output = await sharp(input, { failOn: 'error' })
-        .rotate()
-        .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: QUALITY, effort: 5 })
-        .toBuffer();
-
-      if (output.length >= input.length) {
-        console.log('SKIP no size benefit: ' + object.path + ' (' + input.length + ' -> ' + output.length + ' bytes)');
-        skipped++;
-        continue;
-      }
-
-      const upload = await client.storage.from(BUCKET).upload(targetPath, output, {
-        contentType: 'image/webp',
-        cacheControl: '31536000',
-        upsert: false,
-      });
-      if (upload.error) throw new Error('WebP upload failed for ' + targetPath + ': ' + upload.error.message);
-      outputBytes = output.length;
-      existingPaths.add(targetPath);
-    } else {
-      // Resume safely if an earlier run uploaded WebP but stopped before updating DB references.
-      console.log('RESUME existing WebP target: ' + targetPath);
+    // Never assume an existing same-name WebP was created from this source.
+    // It may be an unrelated image; skip it rather than repointing database rows.
+    if (existingPaths.has(targetPath)) {
+      console.log('SKIP destination already exists; manual review required: ' + targetPath);
+      skipped++;
+      continue;
     }
 
-    // Validate the destination object even when resuming after a previous partial run.
+    const download = await client.storage.from(BUCKET).download(object.path);
+    if (download.error || !download.data) {
+      throw new Error('Download failed for ' + object.path + ': ' + (download.error && download.error.message || 'empty response'));
+    }
+    const input = Buffer.from(await download.data.arrayBuffer());
+    const output = await sharp(input, { failOn: 'error' })
+      .rotate()
+      .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: QUALITY, effort: 5 })
+      .toBuffer();
+
+    if (output.length >= input.length) {
+      console.log('SKIP no size benefit: ' + object.path + ' (' + input.length + ' -> ' + output.length + ' bytes)');
+      skipped++;
+      continue;
+    }
+
+    const upload = await client.storage.from(BUCKET).upload(targetPath, output, {
+      contentType: 'image/webp',
+      cacheControl: '31536000',
+      upsert: false,
+    });
+    if (upload.error) throw new Error('WebP upload failed for ' + targetPath + ': ' + upload.error.message);
+    outputBytes = output.length;
+    existingPaths.add(targetPath);
+
+    // Validate the newly uploaded destination before changing any database URL.
     const targetDownload = await client.storage.from(BUCKET).download(targetPath);
     if (targetDownload.error || !targetDownload.data) {
       throw new Error('Destination WebP is missing or unreadable: ' + targetPath);
