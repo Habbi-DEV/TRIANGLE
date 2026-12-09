@@ -2,7 +2,7 @@
 -- Run against a disposable/local Supabase database after migrations.
 begin;
 
-select plan(22);
+select plan(20);
 
 select ok(
   (select relrowsecurity from pg_class where oid='public.orders'::regclass),
@@ -22,8 +22,6 @@ select ok(not has_table_privilege('anon','public.order_items','INSERT'),
 select ok(not has_table_privilege('authenticated','public.order_items','INSERT'),
   'authenticated cannot INSERT order_items');
 
--- Check the PUBLIC ACL explicitly; role privilege checks above cover the
--- effective anon/authenticated privileges but do not document the grant source.
 select ok(not exists (
   select 1
   from pg_class c
