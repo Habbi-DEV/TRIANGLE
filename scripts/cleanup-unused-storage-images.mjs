@@ -107,13 +107,13 @@ async function main() {
     collectReferences(client),
   ]);
 
-  const images = objects.filter((object) => IMAGE_EXT.test(object.path) || /^image\\//i.test(object.contentType));
+  const images = objects.filter((object) => IMAGE_EXT.test(object.path) || /^image\//i.test(object.contentType));
   const protectedObjects = images.filter((object) => references.has(object.path));
   const candidates = images.filter((object) => !references.has(object.path));
   const totalBytes = candidates.reduce((sum, object) => sum + object.size, 0);
 
   console.log('Total storage objects: ' + objects.length);
-  console.log('Image files found: ' + raster.length);
+  console.log('Image files found: ' + images.length);
   console.log('Referenced images protected: ' + protectedObjects.length);
   console.log('Unreferenced images selected for deletion: ' + candidates.length);
   console.log('Selected bytes: ' + totalBytes);
