@@ -3,6 +3,7 @@
  * Dry run: node scripts/migrate-storage-images-webp.mjs
  * Apply in batches of 5: node scripts/migrate-storage-images-webp.mjs --apply
  * Custom batch size (1-50): node scripts/migrate-storage-images-webp.mjs --apply --limit=10
+ * Apply all remaining referenced raster images: node scripts/migrate-storage-images-webp.mjs --apply --all
  *
  * Requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
  * Uses the existing sharp and @supabase/supabase-js dependencies.
@@ -16,9 +17,11 @@ const MAX_EDGE = 1200;
 const QUALITY = 82;
 const PAGE_SIZE = 100;
 const APPLY = process.argv.includes('--apply');
+const ALL_REMAINING = process.argv.includes('--all');
+if (ALL_REMAINING && !APPLY) throw new Error('--all requires --apply');
 const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
 const BATCH_LIMIT = limitArg ? Number(limitArg.split('=')[1]) : 5;
-if (!Number.isInteger(BATCH_LIMIT) || BATCH_LIMIT < 1 || BATCH_LIMIT > 50) {
+if (!ALL_REMAINING && (!Number.isInteger(BATCH_LIMIT) || BATCH_LIMIT < 1 || BATCH_LIMIT > 50)) {
   throw new Error('--limit must be an integer between 1 and 50');
 }
 
@@ -139,14 +142,14 @@ async function main() {
   const allCandidates = objects.filter((object) =>
     /\.(png|jpe?g)$/i.test(object.path) && references.has(object.path)
   );
-  const candidates = APPLY ? allCandidates.slice(0, BATCH_LIMIT) : allCandidates;
+  const candidates = APPLY && !ALL_REMAINING ? allCandidates.slice(0, BATCH_LIMIT) : allCandidates;
   const unreferenced = objects.filter((object) =>
     /\.(png|jpe?g)$/i.test(object.path) && !references.has(object.path)
   );
 
   console.log('Objects found: ' + objects.length);
   console.log('Referenced PNG/JPG/JPEG candidates: ' + allCandidates.length);
-  if (APPLY) console.log('This batch will process at most: ' + BATCH_LIMIT);
+  if (APPLY) console.log(ALL_REMAINING ? 'This run will process all remaining referenced raster candidates.' : 'This batch will process at most: ' + BATCH_LIMIT);
   console.log('Unreferenced raster files (left untouched): ' + unreferenced.length);
 
   let sourceBytes = 0;

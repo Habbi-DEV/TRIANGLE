@@ -12,15 +12,15 @@ on:
           - apply
         default: dry-run
       batch_size:
-        description: "Maximum images per apply run (1-5)"
+        description: "Maximum images per apply run, or all remaining referenced raster images"
         required: true
         type: choice
         options:
-          - "1"
-          - "2"
-          - "3"
-          - "4"
           - "5"
+          - "10"
+          - "25"
+          - "50"
+          - "all"
         default: "5"
       confirmation:
         description: 'For apply only, enter exactly: CONFIRM_PRODUCTION_MIGRATION'
@@ -80,7 +80,11 @@ jobs:
           fi
 
           if [ "$MODE" = "apply" ]; then
-            node scripts/migrate-storage-images-webp.mjs --apply --limit="$BATCH_SIZE"
+            if [ "$BATCH_SIZE" = "all" ]; then
+              node scripts/migrate-storage-images-webp.mjs --apply --all
+            else
+              node scripts/migrate-storage-images-webp.mjs --apply --limit="$BATCH_SIZE"
+            fi
           else
             node scripts/migrate-storage-images-webp.mjs
           fi
