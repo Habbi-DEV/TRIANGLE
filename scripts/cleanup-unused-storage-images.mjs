@@ -13,7 +13,7 @@ import { createClient } from '@supabase/supabase-js';
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'menu-images';
 const PAGE_SIZE = 100;
 const APPLY = process.argv.includes('--apply');
-const RASTER_EXT = /\.(png|jpe?g|webp)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|avif|bmp|tiff?|ico|heic|heif)$/i;
 
 const TABLE_COLUMNS = [
   ['products', 'image_url'],
