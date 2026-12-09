@@ -1,0 +1,73 @@
+name: Supabase Storage unused image cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run a dry-run inventory first; apply permanently deletes selected files."
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - apply
+        default: dry-run
+      confirmation:
+        description: 'For apply only, enter exactly: CONFIRM_DELETE_ORPHAN_IMAGES'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-storage-unused-image-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Inventory or delete unused raster images
+    if: github.ref == 'refs/heads/main' && github.actor == 'Habbi-DEV'
+    environment: supabase-migration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate requested mode
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [ "$MODE" = "apply" ] && [ "$CONFIRMATION" != "CONFIRM_DELETE_ORPHAN_IMAGES" ]; then
+            echo "::error::Apply mode requires the exact confirmation phrase."
+            exit 1
+          fi
+
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Inventory or delete unreferenced raster images
+        env:
+          MODE: ${{ inputs.mode }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_STORAGE_BUCKET: menu-images
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::error::Required GitHub Actions secrets are missing."
+            exit 1
+          fi
+
+          if [ "$MODE" = "apply" ]; then
+            node scripts/cleanup-unused-storage-images.mjs --apply
+          else
+            node scripts/cleanup-unused-storage-images.mjs
+          fi
