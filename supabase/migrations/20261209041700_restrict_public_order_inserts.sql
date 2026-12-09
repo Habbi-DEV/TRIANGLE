@@ -17,9 +17,9 @@ revoke insert on table public.order_items from public, anon, authenticated;
 
 -- Clients must not consume order identity values directly either.
 -- The server-side service_role retains sequence access for /api/orders.
-revoke usage, select on sequence public.orders_id_seq
+revoke all on sequence public.orders_id_seq
   from public, anon, authenticated;
-revoke usage, select on sequence public.order_items_id_seq
+revoke all on sequence public.order_items_id_seq
   from public, anon, authenticated;
 
 -- Fail atomically if the privileged server role cannot create orders.
