@@ -1,12 +1,12 @@
 /**
- * Safely remove unreferenced raster images from Supabase Storage.
+ * Safely remove unreferenced image files from Supabase Storage.
  *
  * Dry run: node scripts/cleanup-unused-storage-images.mjs
  * Apply:   node scripts/cleanup-unused-storage-images.mjs --apply
  *
- * Deletes only unreferenced PNG/JPG/JPEG/WebP objects in the configured bucket.
+ * Deletes unreferenced image objects in the configured bucket, including PNG/JPG/JPEG/WebP/GIF/SVG and other image formats.
  * Any object still referenced by the known database image URL columns is protected.
- * GIF and all non-raster objects are always left untouched.
+ * Non-image objects are always left untouched.
  */
 import { createClient } from '@supabase/supabase-js';
 
@@ -107,15 +107,15 @@ async function main() {
     collectReferences(client),
   ]);
 
-  const raster = objects.filter((object) => RASTER_EXT.test(object.path));
-  const protectedObjects = raster.filter((object) => references.has(object.path));
-  const candidates = raster.filter((object) => !references.has(object.path));
+  const images = objects.filter((object) => IMAGE_EXT.test(object.path) || /^image\\//i.test(object.contentType));
+  const protectedObjects = images.filter((object) => references.has(object.path));
+  const candidates = images.filter((object) => !references.has(object.path));
   const totalBytes = candidates.reduce((sum, object) => sum + object.size, 0);
 
   console.log('Total storage objects: ' + objects.length);
-  console.log('Raster images found: ' + raster.length);
-  console.log('Referenced raster images protected: ' + protectedObjects.length);
-  console.log('Unreferenced raster images selected for deletion: ' + candidates.length);
+  console.log('Image files found: ' + raster.length);
+  console.log('Referenced images protected: ' + protectedObjects.length);
+  console.log('Unreferenced images selected for deletion: ' + candidates.length);
   console.log('Selected bytes: ' + totalBytes);
 
   for (const object of candidates) {
@@ -149,7 +149,7 @@ async function main() {
   }
 
   console.log('Deletion verified. Objects deleted: ' + deleted + '; bytes selected: ' + totalBytes);
-  console.log('Referenced images and GIF files were not deleted.');
+  console.log('All database-referenced images and all non-image objects were preserved.');
 }
 
 main().catch((error) => {
