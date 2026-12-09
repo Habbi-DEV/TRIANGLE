@@ -2,7 +2,7 @@
 -- Run against a disposable/local Supabase database after migrations.
 begin;
 
-select plan(18);
+select plan(22);
 
 select ok(
   (select relrowsecurity from pg_class where oid='public.orders'::regclass),
@@ -22,6 +22,25 @@ select ok(not has_table_privilege('anon','public.order_items','INSERT'),
 select ok(not has_table_privilege('authenticated','public.order_items','INSERT'),
   'authenticated cannot INSERT order_items');
 
+-- Check the PUBLIC ACL explicitly; role privilege checks above cover the
+-- effective anon/authenticated privileges but do not document the grant source.
+select ok(not exists (
+  select 1
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+  where n.nspname = 'public' and c.relname = 'orders'
+    and a.grantee = 0 and a.privilege_type = 'INSERT'
+), 'PUBLIC has no direct INSERT grant on orders');
+select ok(not exists (
+  select 1
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+  where n.nspname = 'public' and c.relname = 'order_items'
+    and a.grantee = 0 and a.privilege_type = 'INSERT'
+), 'PUBLIC has no direct INSERT grant on order_items');
+
 select ok(has_table_privilege('service_role','public.orders','INSERT'),
   'service_role can INSERT orders');
 select ok(has_table_privilege('service_role','public.order_items','INSERT'),
@@ -35,6 +54,23 @@ select ok(not has_sequence_privilege('anon','public.order_items_id_seq','USAGE')
   'anon cannot consume order_items identity sequence');
 select ok(not has_sequence_privilege('authenticated','public.order_items_id_seq','USAGE'),
   'authenticated cannot consume order_items identity sequence');
+
+select ok(not exists (
+  select 1
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(coalesce(c.relacl, acldefault('S', c.relowner))) a
+  where n.nspname = 'public' and c.relname = 'orders_id_seq'
+    and a.grantee = 0
+), 'PUBLIC has no direct privileges on orders identity sequence');
+select ok(not exists (
+  select 1
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(coalesce(c.relacl, acldefault('S', c.relowner))) a
+  where n.nspname = 'public' and c.relname = 'order_items_id_seq'
+    and a.grantee = 0
+), 'PUBLIC has no direct privileges on order_items identity sequence');
 
 select ok(has_sequence_privilege('service_role','public.orders_id_seq','USAGE'),
   'service_role retains orders identity sequence access');
