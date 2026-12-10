@@ -1,90 +1,116 @@
--- pgTAP regression tests for direct order-write restrictions.
--- Run against a disposable/local Supabase database after migrations.
-begin;
+-- Database regression checks for the order-write restriction migration.
+-- This file uses plain PostgreSQL so it can run without the pgTAP extension.
+-- The GitHub Actions job prepares an isolated fixture, applies the migration,
+-- then executes this file with psql and ON_ERROR_STOP=1.
 
-select plan(20);
+DO $$
+DECLARE
+  failures text[] := ARRAY[]::text[];
+BEGIN
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.orders'::regclass) THEN
+    failures := array_append(failures, 'RLS remains enabled on orders');
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.order_items'::regclass) THEN
+    failures := array_append(failures, 'RLS remains enabled on order_items');
+  END IF;
 
-select ok(
-  (select relrowsecurity from pg_class where oid='public.orders'::regclass),
-  'RLS remains enabled on orders'
-);
-select ok(
-  (select relrowsecurity from pg_class where oid='public.order_items'::regclass),
-  'RLS remains enabled on order_items'
-);
+  IF has_table_privilege('anon', 'public.orders', 'INSERT') THEN
+    failures := array_append(failures, 'anon cannot INSERT orders');
+  END IF;
+  IF has_table_privilege('authenticated', 'public.orders', 'INSERT') THEN
+    failures := array_append(failures, 'authenticated cannot INSERT orders');
+  END IF;
+  IF has_table_privilege('anon', 'public.order_items', 'INSERT') THEN
+    failures := array_append(failures, 'anon cannot INSERT order_items');
+  END IF;
+  IF has_table_privilege('authenticated', 'public.order_items', 'INSERT') THEN
+    failures := array_append(failures, 'authenticated cannot INSERT order_items');
+  END IF;
 
-select ok(not has_table_privilege('anon','public.orders','INSERT'),
-  'anon cannot INSERT orders');
-select ok(not has_table_privilege('authenticated','public.orders','INSERT'),
-  'authenticated cannot INSERT orders');
-select ok(not has_table_privilege('anon','public.order_items','INSERT'),
-  'anon cannot INSERT order_items');
-select ok(not has_table_privilege('authenticated','public.order_items','INSERT'),
-  'authenticated cannot INSERT order_items');
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+    WHERE n.nspname = 'public' AND c.relname = 'orders'
+      AND a.grantee = 0 AND a.privilege_type = 'INSERT'
+  ) THEN
+    failures := array_append(failures, 'PUBLIC has no direct INSERT grant on orders');
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+    WHERE n.nspname = 'public' AND c.relname = 'order_items'
+      AND a.grantee = 0 AND a.privilege_type = 'INSERT'
+  ) THEN
+    failures := array_append(failures, 'PUBLIC has no direct INSERT grant on order_items');
+  END IF;
 
-select ok(not exists (
-  select 1
-  from pg_class c
-  join pg_namespace n on n.oid = c.relnamespace
-  cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
-  where n.nspname = 'public' and c.relname = 'orders'
-    and a.grantee = 0 and a.privilege_type = 'INSERT'
-), 'PUBLIC has no direct INSERT grant on orders');
-select ok(not exists (
-  select 1
-  from pg_class c
-  join pg_namespace n on n.oid = c.relnamespace
-  cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
-  where n.nspname = 'public' and c.relname = 'order_items'
-    and a.grantee = 0 and a.privilege_type = 'INSERT'
-), 'PUBLIC has no direct INSERT grant on order_items');
+  IF NOT has_table_privilege('service_role', 'public.orders', 'INSERT') THEN
+    failures := array_append(failures, 'service_role can INSERT orders');
+  END IF;
+  IF NOT has_table_privilege('service_role', 'public.order_items', 'INSERT') THEN
+    failures := array_append(failures, 'service_role can INSERT order_items');
+  END IF;
 
-select ok(has_table_privilege('service_role','public.orders','INSERT'),
-  'service_role can INSERT orders');
-select ok(has_table_privilege('service_role','public.order_items','INSERT'),
-  'service_role can INSERT order_items');
+  IF has_sequence_privilege('anon', 'public.orders_id_seq', 'USAGE') THEN
+    failures := array_append(failures, 'anon cannot consume orders identity sequence');
+  END IF;
+  IF has_sequence_privilege('authenticated', 'public.orders_id_seq', 'USAGE') THEN
+    failures := array_append(failures, 'authenticated cannot consume orders identity sequence');
+  END IF;
+  IF has_sequence_privilege('anon', 'public.order_items_id_seq', 'USAGE') THEN
+    failures := array_append(failures, 'anon cannot consume order_items identity sequence');
+  END IF;
+  IF has_sequence_privilege('authenticated', 'public.order_items_id_seq', 'USAGE') THEN
+    failures := array_append(failures, 'authenticated cannot consume order_items identity sequence');
+  END IF;
 
-select ok(not has_sequence_privilege('anon','public.orders_id_seq','USAGE'),
-  'anon cannot consume orders identity sequence');
-select ok(not has_sequence_privilege('authenticated','public.orders_id_seq','USAGE'),
-  'authenticated cannot consume orders identity sequence');
-select ok(not has_sequence_privilege('anon','public.order_items_id_seq','USAGE'),
-  'anon cannot consume order_items identity sequence');
-select ok(not has_sequence_privilege('authenticated','public.order_items_id_seq','USAGE'),
-  'authenticated cannot consume order_items identity sequence');
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('S', c.relowner))) a
+    WHERE n.nspname = 'public' AND c.relname = 'orders_id_seq'
+      AND a.grantee = 0
+  ) THEN
+    failures := array_append(failures, 'PUBLIC has no direct privileges on orders identity sequence');
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('S', c.relowner))) a
+    WHERE n.nspname = 'public' AND c.relname = 'order_items_id_seq'
+      AND a.grantee = 0
+  ) THEN
+    failures := array_append(failures, 'PUBLIC has no direct privileges on order_items identity sequence');
+  END IF;
 
-select ok(not exists (
-  select 1
-  from pg_class c
-  join pg_namespace n on n.oid = c.relnamespace
-  cross join lateral aclexplode(coalesce(c.relacl, acldefault('S', c.relowner))) a
-  where n.nspname = 'public' and c.relname = 'orders_id_seq'
-    and a.grantee = 0
-), 'PUBLIC has no direct privileges on orders identity sequence');
-select ok(not exists (
-  select 1
-  from pg_class c
-  join pg_namespace n on n.oid = c.relnamespace
-  cross join lateral aclexplode(coalesce(c.relacl, acldefault('S', c.relowner))) a
-  where n.nspname = 'public' and c.relname = 'order_items_id_seq'
-    and a.grantee = 0
-), 'PUBLIC has no direct privileges on order_items identity sequence');
+  IF NOT has_sequence_privilege('service_role', 'public.orders_id_seq', 'USAGE') THEN
+    failures := array_append(failures, 'service_role retains orders identity sequence access');
+  END IF;
+  IF NOT has_sequence_privilege('service_role', 'public.order_items_id_seq', 'USAGE') THEN
+    failures := array_append(failures, 'service_role retains order_items identity sequence access');
+  END IF;
 
-select ok(has_sequence_privilege('service_role','public.orders_id_seq','USAGE'),
-  'service_role retains orders identity sequence access');
-select ok(has_sequence_privilege('service_role','public.order_items_id_seq','USAGE'),
-  'service_role retains order_items identity sequence access');
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'orders'
+      AND policyname = 'orders_public_insert'
+  ) THEN
+    failures := array_append(failures, 'orders_public_insert policy is absent');
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'order_items'
+      AND policyname = 'order_items_public_insert'
+  ) THEN
+    failures := array_append(failures, 'order_items_public_insert policy is absent');
+  END IF;
 
-select ok(not exists (
-  select 1 from pg_policies
-  where schemaname='public' and tablename='orders'
-    and policyname='orders_public_insert'
-), 'permissive orders_public_insert policy is absent');
-select ok(not exists (
-  select 1 from pg_policies
-  where schemaname='public' and tablename='order_items'
-    and policyname='order_items_public_insert'
-), 'permissive order_items_public_insert policy is absent');
+  IF cardinality(failures) > 0 THEN
+    RAISE EXCEPTION 'Order security regression checks failed: %', array_to_string(failures, '; ');
+  END IF;
 
-select * from finish();
-rollback;
+  RAISE NOTICE 'PASS: all 20 order security regression checks passed';
+END
+$$;
