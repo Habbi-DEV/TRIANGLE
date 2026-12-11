@@ -29,7 +29,7 @@ Therefore, the ledger does **not** prove that the other historical SQL files wer
 - There are two distinct v14 files: driver-cancellation history and customer push subscriptions.
 - v22, v23 and v24 each have a separate rollback script. Rollback scripts are not forward migrations and must not be included in forward replay order.
 - v10 filename contains a space: `public/migration_v10_menu_triangle 1.sql`.
-- Security PR migrations #6–#9 are branch-local (PR #9 includes three ordered migration files), not a single ordered migration directory on `main`.
+- Security PR migrations #6–#9 are branch-local (PR #9 includes four ordered migration files), not a single ordered migration directory on `main`.
 
 ## Reconciliation matrix
 
@@ -166,3 +166,8 @@ The follow-up migration `20261211190000_restrict_profile_updates.sql` revokes ta
 ## Broad browser table-write revocation (PR #9 follow-up, 2026-12-11)
 
 The production ACL snapshot showed anon and authenticated held INSERT, UPDATE, DELETE, REFERENCES, TRIGGER and (before PR #7) TRUNCATE on all 18 public tables, even where RLS had no client policies. Focused review of the API routes and primary UI paths found table mutations are performed server-side with the service-role client; the browser reads its own profile and uses authenticated Realtime subscriptions for order refresh. The follow-up migration `20261211200000_revoke_browser_table_writes.sql` revokes direct INSERT/UPDATE/DELETE/REFERENCES/TRIGGER on all current public tables and all sequence privileges from PUBLIC/anon/authenticated, and closes default privileges for future tables/sequences created by postgres or supabase_admin. Existing SELECT grants are deliberately preserved; PR #6/#9 continue to remove order SELECT where intended, and service_role is unchanged. This remains branch-local and has not been applied to production.
+
+
+## Storage upload hardening (PR #9 follow-up, 2026-12-11)
+
+The read-only production Storage audit found `menu-images` is intentionally public for image delivery, but its bucket-level `file_size_limit` and `allowed_mime_types` were both NULL. The app's `api/upload.js` route already authenticates admins, limits uploads to 3 MB, validates actual WebP/GIF signatures, and writes through the service-role client. Production inventory contained 83 WebP images plus two empty folder placeholders; no existing object exceeded 3 MB. The migration `20261211210000_harden_menu_storage.sql` sets the bucket limit to 3 MB and allowed MIME types to WebP/GIF, removes direct browser INSERT/UPDATE/DELETE policies on `storage.objects`, and preserves the public SELECT policy. It does not alter or delete existing objects. This migration is branch-local and has not been applied to production.
