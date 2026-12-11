@@ -27,10 +27,10 @@ begin
   if has_function_privilege('anon','public.is_driver()','EXECUTE') then
     failures := array_append(failures, 'anon must not execute is_driver()');
   end if;
-  if has_function_privilege('authenticated','public.is_driver()','EXECUTE') is false then
+  if not has_function_privilege('authenticated','public.is_driver()','EXECUTE') then
     failures := array_append(failures, 'authenticated must retain is_driver()');
   end if;
-  if has_function_privilege('service_role','public.is_driver()','EXECUTE') is false then
+  if not has_function_privilege('service_role','public.is_driver()','EXECUTE') then
     failures := array_append(failures, 'service_role must retain is_driver()');
   end if;
 
@@ -71,5 +71,36 @@ begin
   if cardinality(failures)>0 then
     raise exception 'Function security regression checks failed: %', array_to_string(failures,'; ');
   end if;
-  raise notice 'PASS: function security hardening assertions passed';
 end $$;
+
+-- Runtime behavior checks: auth.uid()/auth.role() must still resolve with
+-- an empty search_path, and the helpers must return the expected role result.
+insert into public.profiles(id, role) values
+  ('00000000-0000-0000-0000-000000000001','admin'),
+  ('00000000-0000-0000-0000-000000000002','delivery_driver');
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',true);
+do $$
+begin
+  if public.current_user_role() <> 'admin' then raise exception 'current_user_role admin lookup failed'; end if;
+  if not public.is_admin() then raise exception 'is_admin failed for admin'; end if;
+  if not public.is_staff() then raise exception 'is_staff failed for admin'; end if;
+  if public.is_driver() then raise exception 'is_driver must be false for admin'; end if;
+end $$;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',true);
+do $$
+begin
+  if public.current_user_role() <> 'delivery_driver' then raise exception 'current_user_role driver lookup failed'; end if;
+  if public.is_admin() then raise exception 'is_admin must be false for driver'; end if;
+  if not public.is_staff() then raise exception 'is_staff failed for driver'; end if;
+  if not public.is_driver() then raise exception 'is_driver failed for driver'; end if;
+end $$;
+
+select set_config('request.jwt.claim.role','service_role',true);
+do $$
+begin
+  if auth.role() <> 'service_role' then raise exception 'auth.role qualification failed'; end if;
+end $$;
+
+raise notice 'PASS: function privilege, empty search_path, and runtime auth helper assertions passed';
