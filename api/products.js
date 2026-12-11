@@ -116,7 +116,7 @@ async function handleProductVariants(req, res) {
       .eq('product_id', pid).order('sort_order', { ascending: false }).limit(1);
     const nextOrder = existing?.[0] ? existing[0].sort_order + 1 : 0;
     const { data, error } = await supabase.from('product_variants')
-      .insert({ product_id: pid, name: cleanName, price: Number(price), is_available: is_available !== false, sort_order: nextOrder, stock: stockN, image_url: image_url ? String(image_url).trim().slice(0, 2000) : null })
+      .insert({ product_id: pid, name: cleanName, price: Number(price), is_available: is_available !== false, sort_order: nextOrder, stock: 0, image_url: image_url ? String(image_url).trim().slice(0, 2000) : null })
       .select().single();
     if (error) {
       if (error.code === '23505') return res.status(409).json({ error: 'A size with this name already exists on this product' });
@@ -124,9 +124,18 @@ async function handleProductVariants(req, res) {
     }
     await audit(supabase, { actorId: staff.id, action: 'product_variant.create', entity: 'product_variants', entityId: data.id });
     if (stockN > 0) {
-      await supabase.from('inventory_logs').insert({
-        product_id: pid, variant_id: data.id, change: stockN, reason: 'initial', notes: `Initial stock — ${cleanName}`,
-      }).then(({ error: logErr }) => { if (logErr) console.error('[variant initial stock log]', logErr); });
+      const stockResult = await supabase.rpc('set_inventory_stock', {
+        p_product_id: pid, p_variant_id: data.id, p_target_stock: stockN,
+        p_reason: 'initial', p_notes: `Initial stock — ${cleanName}`, p_actor_id: staff.id,
+      });
+      if (stockResult.error) {
+        await supabase.from('product_variants').delete().eq('id', data.id);
+        if (stockResult.error) {
+      if (stockResult.error.code === 'P0002') return res.status(404).json({ error: stockResult.error.message });
+      if (stockResult.error.code === '22023') return res.status(400).json({ error: stockResult.error.message });
+      return internalError(res, stockResult.error, 'atomic product stock update');
+    }
+      }
     }
     return res.status(201).json(data);
   }
@@ -146,16 +155,10 @@ async function handleProductVariants(req, res) {
       fields.price = Number(req.body.price);
     }
     if (req.body?.is_available != null) fields.is_available = Boolean(req.body.is_available);
-    let stockDelta = 0;
-    let stockProductId = null;
+    let targetStock = null;
     if (req.body?.stock != null && req.body.stock !== '') {
-      const sn = Number(req.body.stock);
-      if (!Number.isInteger(sn) || sn < 0 || sn > 1000000) return res.status(400).json({ error: 'Invalid stock' });
-      const { data: cur } = await supabase.from('product_variants').select('product_id, stock').eq('id', vid).single();
-      if (!cur) return res.status(404).json({ error: 'Size not found' });
-      stockDelta = sn - (cur.stock ?? 0);
-      stockProductId = cur.product_id;
-      fields.stock = sn;
+      targetStock = Number(req.body.stock);
+      if (!Number.isInteger(targetStock) || targetStock < 0 || targetStock > 1000000) return res.status(400).json({ error: 'Invalid stock' });
     }
     if (req.body?.image_url !== undefined) {
       const img = req.body.image_url;
@@ -167,18 +170,37 @@ async function handleProductVariants(req, res) {
       if (!Number.isInteger(so)) return res.status(400).json({ error: 'Invalid sort_order' });
       fields.sort_order = so;
     }
-    if (!Object.keys(fields).length) return res.status(400).json({ error: 'Nothing to update' });
-    const { data, error } = await supabase.from('product_variants').update(fields).eq('id', vid).select().single();
+    if (!Object.keys(fields).length && targetStock == null) return res.status(400).json({ error: 'Nothing to update' });
+    let data = null;
+    if (Object.keys(fields).length) {
+      const updated = await supabase.from('product_variants').update(fields).eq('id', vid).select().single();
+      data = updated.data;
+      if (updated.error) {
+        if (updated.error.code === '23505') return res.status(409).json({ error: 'A size with this name already exists on this product' });
+        return internalError(res, updated.error, 'product-variants PUT');
+      }
+    }
+    if (targetStock != null) {
+      const current = await supabase.from('product_variants').select('product_id').eq('id', vid).single();
+      if (!current.data) return res.status(404).json({ error: 'Size not found' });
+      const stockResult = await supabase.rpc('set_inventory_stock', {
+        p_product_id: current.data.product_id, p_variant_id: vid, p_target_stock: targetStock,
+        p_reason: 'correction', p_notes: 'Stock edited from the product form', p_actor_id: staff.id,
+      });
+      if (stockResult.error) {
+        if (stockResult.error.code === 'P0002') return res.status(404).json({ error: stockResult.error.message });
+        if (stockResult.error.code === '22023') return res.status(400).json({ error: stockResult.error.message });
+        return internalError(res, stockResult.error, 'atomic product variant stock update');
+      }
+      const refreshed = await supabase.from('product_variants').select('*').eq('id', vid).single();
+      if (refreshed.error) return internalError(res, refreshed.error, 'product-variants PUT refresh');
+      data = refreshed.data;
+    }
     if (error) {
       if (error.code === '23505') return res.status(409).json({ error: 'A size with this name already exists on this product' });
       return internalError(res, error, 'product-variants PUT');
     }
     await audit(supabase, { actorId: staff.id, action: 'product_variant.update', entity: 'product_variants', entityId: vid, meta: { fields: Object.keys(fields) } });
-    if (stockDelta !== 0 && stockProductId) {
-      await supabase.from('inventory_logs').insert({
-        product_id: stockProductId, variant_id: vid, change: stockDelta, reason: 'correction', notes: 'Stock edited from the product form',
-      }).then(({ error: logErr }) => { if (logErr) console.error('[variant stock log]', logErr); });
-    }
     return res.status(200).json(data);
   }
   if (req.method === 'DELETE') {
