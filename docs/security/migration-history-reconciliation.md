@@ -221,3 +221,34 @@ Revisit when row counts and delete/update latency grow. At that point, test the 
 The observed pg_stat_statements data also confirms meaningful use of existing indexes: order_items(order_id) 5,818 scans, orders(created_at DESC) 6,067 scans, and orders(status) 2,537 scans. These counters are environment-wide and cumulative for the available statistics window, not a benchmark or guarantee of future workload.
 
 No production schema or data was changed during this review.
+
+
+## Order cancellation and stock-race audit (2026-12-11)
+
+Read-only review of the current API handlers and the live PostgreSQL 17.6 trigger/function definitions confirmed the following correctness defects. No production data or schema was changed.
+
+### Confirmed high-priority defects
+
+1. **Driver cancellation bypasses the idempotent restore RPC.** In api/driver-orders.js, restoreStockForCancelledOrder() reads current product stock, calculates an absolute replacement value in application code, and writes it back. It does not call restore_order_stock(), does not restore product_variants stock for variant order lines, and has no stock_restored_at claim/idempotency guard. Repeated execution can double-credit stock; concurrent inventory changes can be overwritten; orders containing variants will not restore the variant stock correctly. In contrast, customer/staff cancellation paths call restore_order_stock(), whose live implementation atomically claims orders.stock_restored_at and restores variant/product buckets in one database transaction. **Recommended fix:** remove the bespoke driver helper and call the same service-role RPC after the driver cancellation has successfully changed the order state. Add regression tests for plain products, variants, duplicate calls, and concurrent calls.
+
+2. **Order creation has a read-then-write oversell race.** api/orders.js reads products/product_variants stock and validates aggregate cart demand in application code. Later it inserts the order and order_items; the live AFTER INSERT trigger trg_order_items_stock calls decrement_product_stock(). That trigger uses greatest(stock - quantity, 0), which prevents negative stock but does not reject an order when stock was consumed by another concurrent request after the earlier read. Two simultaneous requests can both pass the stale stock check and both be accepted while stock ends at zero. **Recommended fix:** move stock reservation/validation and order+line creation into one database transaction (RPC or equivalent server-side transaction), lock stock rows in deterministic order, reject insufficient stock, and only commit the order if every line can be reserved. Preserve variant and pack semantics and make the operation idempotent against client retries.
+
+### Additional race to close
+
+The manager status path reads the existing order state, checks ORDER_TRANSITIONS in JavaScript, then updates by id only. It does not include the previously-read status in the UPDATE predicate. Concurrent staff actions can therefore pass a stale transition check and overwrite a newer state. The driver cancel path similarly checks CANCELLABLE_STATUSES in memory, then updates by id and driver_id only; it should include the observed delivery_status and order status/state preconditions in the atomic UPDATE. Customer cancellation already includes status='pending' in its UPDATE predicate, and driver accept already uses a conditional claim.
+
+### Existing live database facts
+
+- trg_order_items_stock is an AFTER INSERT trigger on public.order_items.
+- decrement_product_stock() is SECURITY DEFINER and currently clamps stock to zero rather than raising an insufficient-stock error.
+- restore_order_stock(bigint,text) exists, is SECURITY DEFINER, and is executable by service_role. It claims stock_restored_at only once and restores product or variant quantities.
+- products.stock and product_variants.stock both have CHECK constraints preventing negative values, but those constraints do not prevent overselling when the trigger clamps to zero.
+
+### Safe remediation order
+
+1. Fix driver cancellation to use restore_order_stock() and add automated regression coverage.
+2. Design transactional order creation/stock reservation with deterministic row locking and an all-or-nothing failure path; test simultaneous orders on a disposable PostgreSQL 17.6 database.
+3. Make all order-state transitions compare-and-set updates using the expected prior state.
+4. Keep stock changes and inventory_logs writes in the same transaction; return an error to the caller if the transaction fails.
+
+Do not patch the live database manually. These changes need reviewed code, tests, and a coordinated rollout. This audit only records the confirmed findings.
