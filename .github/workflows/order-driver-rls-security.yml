@@ -39,6 +39,10 @@ jobs:
         run: |
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
             psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/order_driver_rls_baseline.sql
+      - name: Prove baseline RLS weaknesses in disposable database
+        run: |
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_baseline_exploit.test.sql
       - name: Apply RLS hardening migration
         run: |
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
