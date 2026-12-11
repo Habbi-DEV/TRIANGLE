@@ -1,3 +1,4 @@
+import { randomInt, randomUUID } from 'node:crypto';
 import supabase from './_lib/db-client.js';
 import { setCors, requireManager, requireAdmin, requireStaff } from './_lib/auth.js';
 import { broadcastDriverEvent, DRIVER_EVENTS } from './_lib/broadcast.js';
@@ -438,9 +439,9 @@ export default async function handler(req, res) {
       // Public e-menu always creates a new ticket now; cashier merges manually.
       // (findMergeableOrderForTable kept for staff tooling, not auto-used.)
 
-      const _c = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
-      const access_token = _c && _c.randomUUID ? _c.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-      const delivery_otp = String(Math.floor(1000 + Math.random() * 9000));
+      const access_token = randomUUID();
+      // Delivery proof is security-sensitive: use a cryptographic RNG, not Math.random().
+      const delivery_otp = String(randomInt(1000, 10000));
 
       const { data: checkout, error: checkoutErr } = await supabase.rpc('create_order_with_items', {
         p_order: {
