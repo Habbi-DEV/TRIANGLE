@@ -1,4 +1,4 @@
--- Disposable PostgreSQL fixture for SECURITY DEFINER hardening tests.
+-- Disposable PostgreSQL fixture for function hardening tests.
 do $$
 begin
   if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
@@ -23,3 +23,4 @@ create function public.recalc_order_totals() returns trigger language plpgsql se
 create function public.restore_order_stock(bigint,text) returns boolean language sql security definer set search_path=public as $$ select false $$;
 create function public.sync_product_stock_from_variants() returns trigger language plpgsql security definer set search_path=public as $$ begin return null; end $$;
 create function public.sync_table_occupancy() returns trigger language plpgsql security definer set search_path=public as $$ begin return null; end $$;
+create function public.guard_delivery_transition() returns trigger language plpgsql set search_path=public as $$ begin return new; end $$;
