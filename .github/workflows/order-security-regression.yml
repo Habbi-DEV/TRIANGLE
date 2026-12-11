@@ -3,6 +3,9 @@ name: Order security regression
 on:
   pull_request:
     paths:
+      - "api/**"
+      - "src/components/customer/CartSheet.tsx"
+      - "src/pages/admin/RegisterPage.tsx"
       - "supabase/migrations/**"
       - "supabase/tests/**"
       - ".github/workflows/order-security-regression.yml"
@@ -32,6 +35,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify customer and cashier order API contract
+        run: node --test supabase/tests/order_api_contract.test.mjs
 
       # Use the official PostgreSQL image as a disposable psql client.
       # This avoids apt repositories on the hosted runner and uses no project secrets.
