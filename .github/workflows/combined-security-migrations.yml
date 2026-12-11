@@ -76,7 +76,7 @@ jobs:
           git show refs/remotes/origin/security/revoke-public-truncate:supabase/migrations/20261211170000_revoke_public_truncate.sql > /tmp/20261211170000.sql
           git show refs/remotes/origin/security/harden-definer-functions:supabase/migrations/20261211171000_harden_security_definer_functions.sql > /tmp/20261211171000.sql
           docker run --rm --network host -v /tmp:/tmp -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
-            for migration in /tmp/20261209041700.sql /tmp/20261211170000.sql /tmp/20261211171000.sql /workspace/supabase/migrations/20261211180000_restrict_order_driver_rls.sql /workspace/supabase/migrations/20261211190000_restrict_profile_updates.sql /workspace/supabase/migrations/20261211200000_revoke_browser_table_writes.sql; do
+            for migration in /tmp/20261209041700.sql /tmp/20261211170000.sql /tmp/20261211171000.sql /workspace/supabase/migrations/20261211180000_restrict_order_driver_rls.sql /workspace/supabase/migrations/20261211190000_restrict_profile_updates.sql /workspace/supabase/migrations/20261211200000_revoke_browser_table_writes.sql /workspace/supabase/migrations/20261211210000_harden_menu_storage.sql; do
               echo "=== Applying $migration ==="
               psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f "$migration"
             done
