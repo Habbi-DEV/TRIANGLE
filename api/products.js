@@ -115,7 +115,7 @@ async function handleProductVariants(req, res) {
     const { data: existing } = await supabase.from('product_variants').select('sort_order')
       .eq('product_id', pid).order('sort_order', { ascending: false }).limit(1);
     const nextOrder = existing?.[0] ? existing[0].sort_order + 1 : 0;
-    const { data, error } = await supabase.from('product_variants')
+    let { data, error } = await supabase.from('product_variants')
       .insert({ product_id: pid, name: cleanName, price: Number(price), is_available: is_available !== false, sort_order: nextOrder, stock: 0, image_url: image_url ? String(image_url).trim().slice(0, 2000) : null })
       .select().single();
     if (error) {
@@ -130,12 +130,13 @@ async function handleProductVariants(req, res) {
       });
       if (stockResult.error) {
         await supabase.from('product_variants').delete().eq('id', data.id);
-        if (stockResult.error) {
-      if (stockResult.error.code === 'P0002') return res.status(404).json({ error: stockResult.error.message });
-      if (stockResult.error.code === '22023') return res.status(400).json({ error: stockResult.error.message });
-      return internalError(res, stockResult.error, 'atomic product stock update');
-    }
+        if (stockResult.error.code === 'P0002') return res.status(404).json({ error: stockResult.error.message });
+        if (stockResult.error.code === '22023') return res.status(400).json({ error: stockResult.error.message });
+        return internalError(res, stockResult.error, 'atomic product variant initial stock');
       }
+      const refreshed = await supabase.from('product_variants').select('*').eq('id', data.id).single();
+      if (refreshed.error) return internalError(res, refreshed.error, 'product-variants POST refresh');
+      data = refreshed.data;
     }
     return res.status(201).json(data);
   }
