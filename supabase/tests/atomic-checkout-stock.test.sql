@@ -153,6 +153,7 @@ begin
       '{"order_type":"takeaway","subtotal":15,"delivery_fee":0,"total":15,"access_token":"checkout-token-00000002","delivery_otp":"1235"}'::jsonb,
       '[
         {"product_id":1,"product_name":"Single Burger","unit_price":5,"quantity":1,"sauces":[],"supplements":[],"variant_id":null},
+        {"product_id":4,"product_name":"Fries Component","unit_price":10,"quantity":20,"sauces":[],"supplements":[],"variant_id":null},
         {"product_id":4,"product_name":"Fries Component","unit_price":10,"quantity":20,"sauces":[],"supplements":[],"variant_id":null}
       ]'::jsonb
     );
@@ -190,7 +191,25 @@ begin
   end;
 end $invalid$;
 
--- Snapshots remain immutable after checkout.
+-- Editing the live Pack later cannot rewrite an existing order snapshot.
+do $snapshot$
+declare old_snapshot jsonb;
+begin
+  select pack_components into old_snapshot from public.order_items where product_id=2;
+  perform public.replace_pack_items(2, '[
+    {"product_id":3,"variant_id":null,"quantity":2},
+    {"product_id":4,"variant_id":null,"quantity":1},
+    {"product_id":5,"variant_id":55,"quantity":1}
+  ]'::jsonb);
+  if (select pack_components from public.order_items where product_id=2) <> old_snapshot then
+    raise exception 'editing live Pack changed the historical order snapshot';
+  end if;
+  if (select quantity from public.pack_items where pack_id=2 and product_id=3) <> 2 then
+    raise exception 'Pack contents replacement failed';
+  end if;
+end $snapshot$;
+
+-- Direct edits to the stored order snapshot are rejected.
 do $immutable$
 begin
   begin
@@ -211,6 +230,10 @@ begin
   end if;
   if not has_function_privilege('service_role','public.create_order_with_items(jsonb,jsonb)','EXECUTE') then
     raise exception 'service_role must execute checkout RPC';
+  end if;
+  if has_function_privilege('anon','public.replace_pack_items(bigint,jsonb)','EXECUTE')
+     or has_function_privilege('authenticated','public.replace_pack_items(bigint,jsonb)','EXECUTE') then
+    raise exception 'browser roles must not execute Pack replacement RPC';
   end if;
 end $acl$;
 
