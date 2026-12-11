@@ -71,33 +71,6 @@ function stripSecrets(orders) {
   });
 }
 
-// Same behaviour as api/orders.js's staff-cancel path — this cancel comes
-// through a different endpoint entirely, so it needs its own copy rather
-// than silently skipping the restock. Best-effort: logged, not thrown, so
-// a restock hiccup never blocks the cancellation itself from going through.
-async function restoreStockForCancelledOrder(order) {
-  const { data: cancelledItems } = await supabase
-    .from('order_items').select('product_id, quantity').eq('order_id', order.id);
-  if (!cancelledItems?.length) return;
-
-  const { data: currentProducts } = await supabase
-    .from('products').select('id, stock').in('id', cancelledItems.map((i) => i.product_id));
-  const stockById = Object.fromEntries((currentProducts || []).map((p) => [p.id, p.stock ?? 0]));
-
-  await Promise.all(
-    cancelledItems.flatMap((it) => [
-      supabase.from('products')
-        .update({ stock: (stockById[it.product_id] ?? 0) + it.quantity })
-        .eq('id', it.product_id),
-      supabase.from('inventory_logs').insert({
-        product_id: it.product_id,
-        change: it.quantity,
-        reason: 'correction',
-        notes: `Order #${order.id + 1000} cancelled by driver — stock restored`,
-      }),
-    ])
-  ).catch((err) => console.error(`Stock restore failed for cancelled order #${order.id}:`, err));
-}
 
 export default async function handler(req, res) {
   setCors(req, res, 'GET, PUT, OPTIONS');
@@ -204,13 +177,29 @@ export default async function handler(req, res) {
         const { data, error } = await supabase
           .from('orders')
           .update({ status: 'cancelled', cancel_reason, cancelled_by: 'driver' })
-          .eq('id', Number(id)).eq('driver_id', user.id).select().single();
+          .eq('id', Number(id))
+          .eq('driver_id', user.id)
+          .eq('status', existing.status)
+          .eq('delivery_status', existing.delivery_status)
+          .select().maybeSingle();
         if (error) throw error;
+        if (!data) {
+          return res.status(409).json({ error: 'This order has already changed — refresh your list.' });
+        }
 
-        const { delivery_otp: _c1, access_token: _c2, ...safeCancelled } = data || {};
+        const { delivery_otp: _c1, access_token: _c2, ...safeCancelled } = data;
         res.status(200).json(safeCancelled);
-        // fire-and-forget stock restore (non-blocking)
-        restoreStockForCancelledOrder(existing).catch(console.error);
+
+        // Use the same database-side claim + atomic restore as customer/staff
+        // cancellation. The RPC is idempotent, restores variant stock too,
+        // and writes inventory logs in the same transaction.
+        const { error: restoreErr } = await supabase.rpc('restore_order_stock', {
+          p_order_id: existing.id,
+          p_note: `Order #${existing.id + 1000} cancelled by driver — stock restored`,
+        });
+        if (restoreErr) {
+          console.error(`Stock restore failed for driver-cancelled order #${existing.id}:`, restoreErr);
+        }
         return;
       }
 
