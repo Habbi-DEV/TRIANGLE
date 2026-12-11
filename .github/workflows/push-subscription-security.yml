@@ -1,0 +1,26 @@
+name: Push subscription security
+on:
+  pull_request:
+    paths:
+      - 'api/push.js'
+      - 'tests/push-subscription-security.test.js'
+      - '.github/workflows/push-subscription-security.yml'
+  push:
+    branches:
+      - main
+      - 'security/**'
+    paths:
+      - 'api/push.js'
+      - 'tests/push-subscription-security.test.js'
+      - '.github/workflows/push-subscription-security.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/push-subscription-security.test.js
