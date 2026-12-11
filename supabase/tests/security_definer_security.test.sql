@@ -70,6 +70,44 @@ begin
     failures := array_append(failures, 'service_role future function EXECUTE default must remain');
   end if;
 
+  -- The global PUBLIC revoke must not remove explicit API-role defaults
+  -- configured for Supabase-managed schemas.
+  if not exists (
+    select 1 from pg_default_acl d
+    join pg_namespace n on n.oid=d.defaclnamespace
+    cross join lateral aclexplode(d.defaclacl) a
+    where n.nspname='storage' and d.defaclobjtype='f'
+      and d.defaclrole=(select oid from pg_roles where rolname='postgres')
+      and a.grantee=(select oid from pg_roles where rolname='anon')
+      and a.privilege_type='EXECUTE'
+  ) then
+    failures := array_append(failures, 'storage anon future function EXECUTE default must remain');
+  end if;
+
+  if not exists (
+    select 1 from pg_default_acl d
+    join pg_namespace n on n.oid=d.defaclnamespace
+    cross join lateral aclexplode(d.defaclacl) a
+    where n.nspname='graphql' and d.defaclobjtype='f'
+      and d.defaclrole=(select oid from pg_roles where rolname='supabase_admin')
+      and a.grantee=(select oid from pg_roles where rolname='authenticated')
+      and a.privilege_type='EXECUTE'
+  ) then
+    failures := array_append(failures, 'graphql authenticated future function EXECUTE default must remain');
+  end if;
+
+  if not exists (
+    select 1 from pg_default_acl d
+    join pg_namespace n on n.oid=d.defaclnamespace
+    cross join lateral aclexplode(d.defaclacl) a
+    where n.nspname='graphql_public' and d.defaclobjtype='f'
+      and d.defaclrole=(select oid from pg_roles where rolname='supabase_admin')
+      and a.grantee=(select oid from pg_roles where rolname='anon')
+      and a.privilege_type='EXECUTE'
+  ) then
+    failures := array_append(failures, 'graphql_public anon future function EXECUTE default must remain');
+  end if;
+
   if cardinality(failures)>0 then
     raise exception 'Function security regression checks failed: %', array_to_string(failures,'; ');
   end if;
