@@ -7,7 +7,7 @@
 
 ## Executive finding
 
-The repository does not currently contain a canonical `supabase/migrations/` chain on `main`. The historical SQL is spread across `public/` and the root-level `supabase-migration-security.sql`, while security PRs #6–#10 each carry a separate migration on their own branch. The remote Supabase migration ledger currently reports only these three entries:
+The repository does not currently contain a canonical `supabase/migrations/` chain on `main`. The historical SQL is spread across `public/` and the root-level `supabase-migration-security.sql`, while security PRs #6–#9 carry the security migrations, with PR #9 carrying the order/driver migration and a timestamped profile-write follow-up on their own branch. The remote Supabase migration ledger currently reports only these three entries:
 
 - `20260829160437_v11_security_add_pending_role`
 - `20260829160458_v11_security_hardening`
@@ -29,7 +29,7 @@ Therefore, the ledger does **not** prove that the other historical SQL files wer
 - There are two distinct v14 files: driver-cancellation history and customer push subscriptions.
 - v22, v23 and v24 each have a separate rollback script. Rollback scripts are not forward migrations and must not be included in forward replay order.
 - v10 filename contains a space: `public/migration_v10_menu_triangle 1.sql`.
-- Security PR migrations #6–#10 are branch-local, not a single ordered migration directory on `main`.
+- Security PR migrations #6–#9 are branch-local (PR #9 includes two ordered migration files), not a single ordered migration directory on `main`.
 
 ## Reconciliation matrix
 
