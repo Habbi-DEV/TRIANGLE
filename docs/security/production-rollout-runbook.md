@@ -20,7 +20,7 @@ The five security migrations below are **not** in the remote ledger and have **n
 2. `20261211170000_revoke_public_truncate.sql`
 3. `20261211171000_harden_security_definer_functions.sql`
 4. `20261211180000_restrict_order_driver_rls.sql`
-5. `20261211190000_restrict_profile_updates.sql`
+5. `20261211190000_restrict_profile_updates.sql` and `20261211200000_revoke_browser_table_writes.sql`
 
 Confirmed production exposure before remediation:
 
@@ -39,7 +39,7 @@ The production queries used for this audit were read-only. No production SQL or 
 
 A Git tree inspection shows that the default `main` branch has **no** `supabase/migrations/` directory. The existing historical SQL is stored as standalone files under `public/migration_v*.sql` and `supabase-migration-security.sql`, rather than as a complete timestamped Supabase migration chain.
 
-Each security PR branch currently contains only its own new timestamped migration (PR #9 now also includes a follow-up profile-write migration):
+Each security PR branch currently contains only its own new timestamped migration (PR #9 now includes follow-up profile-write and browser-table-write migrations):
 
 - PR #6 branch: only `20261209041700_restrict_public_order_inserts.sql`
 - PR #7 branch: only `20261211170000_revoke_public_truncate.sql`
@@ -85,6 +85,7 @@ The intended order is timestamp order: **#6 → #7 → #8 → #9 order/driver RL
 - **#8 — harden functions:** pins audited SECURITY DEFINER functions to an empty search_path, schema-qualifies auth references, hardens the delivery trigger function, restricts is_driver EXECUTE, and changes future function EXECUTE defaults. The global PUBLIC default EXECUTE change affects future functions created by postgres/supabase_admin across schemas; review any future function that intentionally needs PUBLIC execution.
 - **#9 — order/driver RLS:** makes is_staff manager-only (admin/cashier/kitchen), limits order reads to authenticated managers and drivers in their delivery scope, removes direct browser order mutations, and moves named staff policies to authenticated.
 - **#9 follow-up — profile writes:** revokes direct UPDATE on profiles from PUBLIC/anon/authenticated while retaining service_role UPDATE; driver online/offline changes now use the existing authenticated `/api/driver-orders` route, scoped to the caller's own profile id.
+- **#9 follow-up — table/sequence ACLs:** removes browser INSERT/UPDATE/DELETE/REFERENCES/TRIGGER on all public tables and all sequence privileges; closes future default table/sequence grants while preserving existing SELECT and service_role access.
 
 The audited bodies of the functions whose search_path is changed use schema-qualified table/function references; `guard_delivery_transition()` has no table references. The PR8/PR9 helper definition is consistent: delivery_driver is excluded from is_staff.
 
