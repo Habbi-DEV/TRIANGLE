@@ -139,8 +139,8 @@ begin
   if (select stock from public.products where id=3) <> 16 then raise exception 'direct + Pack component demand was not aggregated'; end if;
   if (select stock from public.products where id=4) <> 26 then raise exception 'Pack component multiplier incorrect'; end if;
   if (select stock from public.product_variants where id=55) <> 8 then raise exception 'variant component demand incorrect'; end if;
-  if (select count(*) from public.inventory_logs where reason='sale') <> 4 then
-    raise exception 'expected four stock movement logs';
+  if (select count(*) from public.inventory_logs where reason='sale') <> 5 then
+    raise exception 'expected five stock movement logs';
   end if;
 end $checkout$;
 
