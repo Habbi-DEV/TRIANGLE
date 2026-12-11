@@ -120,5 +120,29 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -f supabase/tests/dine-in-table-lifecycle.test.sql
+      - name: Prove concurrent checkouts cannot claim one table twice
+        env:
+          PGPASSWORD: postgres
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "INSERT INTO public.tables(table_number,status) VALUES (4,'available')"
+          set +e
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "INSERT INTO public.orders(order_type,status,table_number) VALUES ('dine_in','pending',4)" >/tmp/table-a.log 2>&1 &
+          a=$!
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "INSERT INTO public.orders(order_type,status,table_number) VALUES ('dine_in','pending',4)" >/tmp/table-b.log 2>&1 &
+          b=$!
+          wait "$a"; status_a=$?
+          wait "$b"; status_b=$?
+          set -e
+          if ! { [[ "$status_a" -eq 0 && "$status_b" -ne 0 ]] || [[ "$status_a" -ne 0 && "$status_b" -eq 0 ]]; }; then
+            cat /tmp/table-a.log /tmp/table-b.log
+            echo "Expected exactly one concurrent dine-in checkout to succeed"
+            exit 1
+          fi
+          active=$(psql -h localhost -U postgres -d triangle_inventory_test -Atc "SELECT count(*) FROM public.orders WHERE order_type='dine_in' AND table_number=4 AND status IN ('pending','confirmed','preparing','ready','out_for_delivery')")
+          table_status=$(psql -h localhost -U postgres -d triangle_inventory_test -Atc "SELECT status FROM public.tables WHERE table_number=4")
+          [[ "$active" == "1" && "$table_status" == "occupied" ]] || { echo "Concurrent table reservation left an invalid state"; exit 1; }
+          echo "Concurrent dine-in table reservation test passed"
       - name: Check modified API modules
         run: node --check api/inventory.js && node --check api/products.js && node --check api/orders.js && node --check api/push.js && node --check api/staff.js && node --test tests/order-ownership.test.js
