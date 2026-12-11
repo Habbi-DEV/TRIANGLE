@@ -27,14 +27,14 @@ alter default privileges for role supabase_admin in schema public
 do $$
 declare t record;
 begin
-  for t in select tablename from pg_tables where schemaname='public' loop
-    if has_table_privilege('anon', format('public.%I', t.tablename), 'INSERT')
-       or has_table_privilege('anon', format('public.%I', t.tablename), 'UPDATE')
-       or has_table_privilege('anon', format('public.%I', t.tablename), 'DELETE')
-       or has_table_privilege('authenticated', format('public.%I', t.tablename), 'INSERT')
-       or has_table_privilege('authenticated', format('public.%I', t.tablename), 'UPDATE')
-       or has_table_privilege('authenticated', format('public.%I', t.tablename), 'DELETE') then
-      raise exception 'browser DML privilege remains on public.%', t.tablename;
+  for t in select c.oid, c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') loop
+    if has_table_privilege('anon', t.oid, 'INSERT')
+       or has_table_privilege('anon', t.oid, 'UPDATE')
+       or has_table_privilege('anon', t.oid, 'DELETE')
+       or has_table_privilege('authenticated', t.oid, 'INSERT')
+       or has_table_privilege('authenticated', t.oid, 'UPDATE')
+       or has_table_privilege('authenticated', t.oid, 'DELETE') then
+      raise exception 'browser DML privilege remains on public.%', t.relname;
     end if;
   end loop;
 end $$;
