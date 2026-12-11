@@ -1,0 +1,44 @@
+name: Delivery OTP security regression
+
+on:
+  pull_request:
+    paths:
+      - 'api/driver-orders.js'
+      - 'api/orders.js'
+      - 'supabase/migrations/20261211260000_delivery_otp_attempt_limits.sql'
+      - 'supabase/tests/delivery-otp-security.test.sql'
+      - '.github/workflows/delivery-otp-security.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'api/driver-orders.js'
+      - 'api/orders.js'
+      - 'supabase/migrations/20261211260000_delivery_otp_attempt_limits.sql'
+      - 'supabase/tests/delivery-otp-security.test.sql'
+      - '.github/workflows/delivery-otp-security.yml'
+
+jobs:
+  delivery-otp-security-regression:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_otp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_otp_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run delivery OTP security tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d triangle_otp_test -v ON_ERROR_STOP=1 -f supabase/tests/delivery-otp-security.test.sql
+      - name: Check driver API syntax
+        run: node --check api/driver-orders.js && node --check api/orders.js

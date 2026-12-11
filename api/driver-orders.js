@@ -193,13 +193,36 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Invalid id or action' });
       }
 
-      // NEW (20y exp): fake-delivery prevention — delivered requires customer OTP.
+      // Delivery completion and OTP verification happen in one database
+      // transaction. The RPC checks ownership/state, fails closed for missing
+      // legacy codes, and persists a five-attempt / fifteen-minute lockout.
       if (action === 'delivered') {
-        const { data: check } = await supabase.from('orders').select('id, delivery_otp, driver_id').eq('id', Number(id)).single();
-        if (!check || check.driver_id !== user.id) return res.status(404).json({ error: 'Order not found' });
-        if (check.delivery_otp && String(req.body?.otp) !== String(check.delivery_otp)) {
-          return res.status(403).json({ error: 'Delivery code required — ask the customer for the 4-digit code' });
+        const otp = typeof req.body?.otp === 'string'
+          ? req.body.otp.trim()
+          : String(req.body?.otp ?? '');
+        const { data: verification, error: verifyErr } = await supabase.rpc('complete_delivery_with_otp', {
+          p_order_id: Number(id),
+          p_driver_id: user.id,
+          p_otp: otp,
+        });
+        if (verifyErr) return internalError(res, verifyErr, '[api/driver-orders] delivery OTP');
+        if (!verification?.ok) {
+          if (verification?.reason === 'locked') {
+            const retryAfter = Math.max(1, Number(verification.retry_after) || 900);
+            res.setHeader('Retry-After', String(retryAfter));
+            return res.status(429).json({ error: 'Too many incorrect delivery codes. Try again later.' });
+          }
+          if (verification?.reason === 'invalid_otp') {
+            return res.status(403).json({ error: 'Incorrect delivery code. Ask the customer for the 4-digit code.' });
+          }
+          if (verification?.reason === 'otp_unavailable') {
+            return res.status(409).json({ error: 'This order has no valid delivery code. Contact a manager.' });
+          }
+          return res.status(409).json({ error: 'This delivery has already changed or is no longer assigned to you.' });
         }
+
+        const { delivery_otp: _otp, access_token: _token, ...safeDeliveredOrder } = verification.order || {};
+        return res.status(200).json(safeDeliveredOrder);
       }
 
       const patch = {
