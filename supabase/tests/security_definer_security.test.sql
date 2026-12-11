@@ -3,7 +3,6 @@ do $$
 declare
   failures text[] := array[]::text[];
   fn record;
-  path_setting text;
 begin
   for fn in
     select p.oid, p.oid::regprocedure::text as name
@@ -17,11 +16,10 @@ begin
         'guard_delivery_transition'
       )
   loop
-    select option_value into path_setting
-    from pg_options_to_table((select proconfig from pg_proc where oid=fn.oid))
-    where option_name='search_path';
-
-    if path_setting is distinct from '' then
+    if not exists (
+      select 1 from pg_proc
+      where oid=fn.oid and proconfig @> array['search_path=""']
+    ) then
       failures := array_append(failures, fn.name || ' must use an empty search_path');
     end if;
   end loop;
