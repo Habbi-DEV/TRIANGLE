@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/20261211220000_reject_overselling_stock.sql'
+      - 'supabase/migrations/20261211230000_pack_component_stock_snapshots.sql'
+      - 'supabase/tests/pack-component-stock.test.sql'
       - 'supabase/tests/stock-decrement-regression.sql'
       - '.github/workflows/stock-decrement-regression.yml'
   push:
