@@ -8,12 +8,13 @@ begin
   for fn in
     select p.oid, p.oid::regprocedure::text as name
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public' and p.prosecdef
+    where n.nspname='public'
       and p.proname in (
         'current_user_role','decrement_product_stock','handle_new_user',
         'is_admin','is_driver','is_staff','prevent_self_role_escalation',
         'recalc_order_totals','restore_order_stock',
-        'sync_product_stock_from_variants','sync_table_occupancy'
+        'sync_product_stock_from_variants','sync_table_occupancy',
+        'guard_delivery_transition'
       )
   loop
     select setting into path_setting
@@ -70,7 +71,7 @@ begin
   end if;
 
   if cardinality(failures)>0 then
-    raise exception 'SECURITY DEFINER regression checks failed: %', array_to_string(failures,'; ');
+    raise exception 'Function security regression checks failed: %', array_to_string(failures,'; ');
   end if;
-  raise notice 'PASS: SECURITY DEFINER hardening assertions passed';
+  raise notice 'PASS: function security hardening assertions passed';
 end $$;
