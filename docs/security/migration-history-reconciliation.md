@@ -66,7 +66,7 @@ Status describes **live effect evidence**, not historical execution proof.
 
 ## Important live catalog observations
 
-1. All 18 inspected application tables exist: audit_logs, categories, inventory_logs, order_items, orders, pack_items, product_images, product_sauces, product_supplements, product_variants, products, profiles, promotions, push_subscriptions, sauces, settings and supplements.
+1. All 18 inspected application tables exist: audit_logs, categories, inventory_logs, order_items, orders, pack_items, product_images, product_sauces, product_supplements, product_variants, products, profiles, promotions, push_subscriptions, sauces, settings, supplements and tables.
 2. RLS is enabled on all 18 inspected tables. RLS is **not forced** on them; this is recorded as a catalog fact, not automatically a defect. `push_subscriptions` and `audit_logs` have no client-facing RLS policies in the inspected catalog.
 3. The public Storage bucket `menu-images` exists and is public. Its `file_size_limit` and `allowed_mime_types` are null (no bucket-level restriction was observed in those fields). Storage object policies allow public SELECT for this bucket and gate INSERT/UPDATE/DELETE through `is_admin()` (the policies target `public`, with the function deciding authorization).
 4. The live `is_staff()` definition still includes `delivery_driver`. This is one of the security defects addressed by PR #9; the PR remains unmerged.
