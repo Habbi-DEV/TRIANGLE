@@ -1,0 +1,61 @@
+name: Public TRUNCATE security regression
+
+on:
+  push:
+    branches:
+      - "security/revoke-public-truncate"
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/public-truncate-security.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-truncate-security:
+    name: PostgreSQL public TRUNCATE checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_truncate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_truncate_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare disposable PostgreSQL baseline
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_truncate_test \
+            -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/public_truncate_baseline.sql
+
+      - name: Apply public TRUNCATE migration
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_truncate_test \
+            -v ON_ERROR_STOP=1 -f supabase/migrations/20261211170000_revoke_public_truncate.sql
+
+      - name: Run public TRUNCATE regression checks
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_truncate_test \
+            -v ON_ERROR_STOP=1 -f supabase/tests/public_truncate_security.test.sql
