@@ -53,7 +53,7 @@ begin
     return pg_catalog.jsonb_build_object(
       'ok', false,
       'reason', 'locked',
-      'retry_after', pg_catalog.ceil(pg_catalog.extract(epoch from (v_order.delivery_otp_locked_until - v_now)))::integer
+      'retry_after', pg_catalog.ceil(pg_catalog.date_part('epoch', v_order.delivery_otp_locked_until - v_now))::integer
     );
   end if;
 
@@ -75,7 +75,7 @@ begin
     return pg_catalog.jsonb_build_object(
       'ok', false,
       'reason', case when v_attempts >= 5 then 'locked' else 'invalid_otp' end,
-      'attempts_remaining', pg_catalog.greatest(0, 5 - v_attempts)
+      'attempts_remaining', greatest(0, 5 - v_attempts)
     );
   end if;
 
