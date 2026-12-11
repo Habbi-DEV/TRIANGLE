@@ -51,6 +51,7 @@ jobs:
             if not exists (select 1 from pg_roles where rolname='supabase_admin') then create role supabase_admin nologin; end if;
           end $$;
           create type public.user_role as enum ('admin','cashier','kitchen','delivery_driver','pending');
+alter table public.profiles alter column role type public.user_role using role::public.user_role;
           create or replace function auth.role() returns text language sql stable as $$
             select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user)
           $$;
@@ -84,7 +85,7 @@ jobs:
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_security.test.sql
       - name: Verify combined ACL and function hardening
         run: |
-          docker run --rm --network host -e PGPASSWORD=postgres postgres:16             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:16 psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
             if has_table_privilege('anon','public.orders','INSERT') or has_table_privilege('authenticated','public.orders','INSERT') then raise exception 'PR6/PR9 order INSERT privilege remains'; end if;
