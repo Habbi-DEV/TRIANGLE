@@ -205,9 +205,9 @@ begin
     end if;
   end loop;
 
-  -- Lock parent product rows first, in one global order. Variant rows follow
-  -- in ascending id order. The existing AFTER INSERT stock trigger then reuses
-  -- these locks, preventing checkout-vs-checkout deadlocks across cart lines.
+  -- Lock variant rows first, then parent product rows. Updating a variant's
+  -- stock fires the parent-stock sync trigger, which locks the product row;
+  -- this order matches that trigger and avoids variant-edit vs checkout deadlocks.
   for r in
     with line_items as materialized (
       select x.product_id, x.variant_id, x.quantity
@@ -263,6 +263,7 @@ begin
     end if;
   end loop;
 
+  -- Parent product rows follow in one global ascending product-id order.
   -- Aggregate duplicate demand across direct lines and every Pack component,
   -- then verify the now-locked stock buckets before creating any order row.
   for r in
