@@ -5,6 +5,10 @@ on:
       - 'supabase/migrations/20261211220000_reject_overselling_stock.sql'
       - 'supabase/migrations/20261211230000_pack_component_stock_snapshots.sql'
       - 'supabase/migrations/20261211240000_atomic_cancel_delete_stock_restore.sql'
+      - 'supabase/migrations/20261211250000_atomic_checkout_stock_reservation.sql'
+      - 'supabase/tests/atomic-checkout-stock.test.sql'
+      - 'api/orders.js'
+      - 'api/products.js'
       - 'supabase/tests/atomic-cancel-delete-stock.test.sql'
       - 'supabase/tests/pack-component-stock.test.sql'
       - 'supabase/tests/stock-decrement-regression.sql'
@@ -15,6 +19,10 @@ on:
       - 'supabase/migrations/20261211220000_reject_overselling_stock.sql'
       - 'supabase/migrations/20261211230000_pack_component_stock_snapshots.sql'
       - 'supabase/migrations/20261211240000_atomic_cancel_delete_stock_restore.sql'
+      - 'supabase/migrations/20261211250000_atomic_checkout_stock_reservation.sql'
+      - 'api/orders.js'
+      - 'api/products.js'
+      - 'supabase/tests/atomic-checkout-stock.test.sql'
       - 'supabase/tests/stock-decrement-regression.sql'
       - 'supabase/tests/pack-component-stock.test.sql'
       - 'supabase/tests/atomic-cancel-delete-stock.test.sql'
@@ -132,3 +140,61 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d triangle_cancel_test -v ON_ERROR_STOP=1 -f supabase/tests/atomic-cancel-delete-stock.test.sql
+
+  atomic-checkout-regression:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_checkout_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_checkout_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run atomic checkout, Pack snapshot, and rollback tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -f supabase/tests/atomic-checkout-stock.test.sql
+      - name: Prove concurrent checkout calls cannot sell the final unit twice
+        env:
+          PGPASSWORD: postgres
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -c "INSERT INTO public.products(id,name,is_available,is_pack,stock) VALUES (99,'Last unit',true,false,1)"
+          set +e
+          psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -c "SELECT public.create_order_with_items('{\\"order_type\\":\\"takeaway\\",\\"subtotal\\":1,\\"delivery_fee\\":0,\\"total\\":1,\\"access_token\\":\\"concurrent-checkout-a-0001\\",\\"delivery_otp\\":\\"1234\\"}'::jsonb, '[{\\"product_id\\":99,\\"product_name\\":\\"Last unit\\",\\"unit_price\\":1,\\"quantity\\":1,\\"variant_id\\":null}]'::jsonb)" >/tmp/checkout-a.log 2>&1 &
+          checkout_a=$!
+          psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -c "SELECT public.create_order_with_items('{\\"order_type\\":\\"takeaway\\",\\"subtotal\\":1,\\"delivery_fee\\":0,\\"total\\":1,\\"access_token\\":\\"concurrent-checkout-b-0002\\",\\"delivery_otp\\":\\"1235\\"}'::jsonb, '[{\\"product_id\\":99,\\"product_name\\":\\"Last unit\\",\\"unit_price\\":1,\\"quantity\\":1,\\"variant_id\\":null}]'::jsonb)" >/tmp/checkout-b.log 2>&1 &
+          checkout_b=$!
+          wait "$checkout_a"; status_a=$?
+          wait "$checkout_b"; status_b=$?
+          set -e
+          if ! { [[ "$status_a" -eq 0 && "$status_b" -ne 0 ]] || [[ "$status_a" -ne 0 && "$status_b" -eq 0 ]]; }; then
+            cat /tmp/checkout-a.log /tmp/checkout-b.log
+            echo "Expected exactly one successful checkout and one rejected checkout"
+            exit 1
+          fi
+          psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF (SELECT stock FROM public.products WHERE id=99) <> 0 THEN
+              RAISE EXCEPTION 'concurrent checkout left wrong final stock';
+            END IF;
+            IF (SELECT count(*) FROM public.orders WHERE access_token LIKE 'concurrent-checkout-%') <> 1 THEN
+              RAISE EXCEPTION 'exactly one concurrent checkout must commit';
+            END IF;
+            IF (SELECT count(*) FROM public.inventory_logs WHERE product_id=99 AND reason='sale') <> 1 THEN
+              RAISE EXCEPTION 'exactly one final-unit sale log must be recorded';
+            END IF;
+          END $$;
+          SQL
+          echo "Concurrent atomic checkout race test passed"
