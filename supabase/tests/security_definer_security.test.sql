@@ -79,7 +79,7 @@ insert into public.profiles(id, role) values
   ('00000000-0000-0000-0000-000000000001','admin'),
   ('00000000-0000-0000-0000-000000000002','delivery_driver');
 
-select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',true);
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 do $$
 begin
   if public.current_user_role() <> 'admin' then raise exception 'current_user_role admin lookup failed'; end if;
@@ -88,7 +88,7 @@ begin
   if public.is_driver() then raise exception 'is_driver must be false for admin'; end if;
 end $$;
 
-select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',true);
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
 do $$
 begin
   if public.current_user_role() <> 'delivery_driver' then raise exception 'current_user_role driver lookup failed'; end if;
@@ -97,10 +97,10 @@ begin
   if not public.is_driver() then raise exception 'is_driver failed for driver'; end if;
 end $$;
 
-select set_config('request.jwt.claim.role','service_role',true);
+select set_config('request.jwt.claim.role','service_role',false);
 do $$
 begin
   if auth.role() <> 'service_role' then raise exception 'auth.role qualification failed'; end if;
 end $$;
 
-raise notice 'PASS: function privilege, empty search_path, and runtime auth helper assertions passed';
+do $ begin raise notice 'PASS: function privilege, empty search_path, and runtime auth helper assertions passed'; end $;
