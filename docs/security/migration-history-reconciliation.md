@@ -1,0 +1,96 @@
+# TRIANGLE — migration history reconciliation (read-only audit)
+
+**Audit date:** 2026-12-11  
+**Supabase project:** `fmndrfsmaggkdvhlddlp`  
+**Git branch reviewed:** `main` (plus the security PR branches documented in the rollout runbook)  
+**Production changes made during this audit:** none. No DDL, DML, migration repair, db push, or test order was executed.
+
+## Executive finding
+
+The repository does not currently contain a canonical `supabase/migrations/` chain on `main`. The historical SQL is spread across `public/` and the root-level `supabase-migration-security.sql`, while security PRs #6–#9 each carry a separate migration on their own branch. The remote Supabase migration ledger currently reports only these three entries:
+
+- `20260829160437_v11_security_add_pending_role`
+- `20260829160458_v11_security_hardening`
+- `20260829160511_v11_security_hardening_fix2`
+
+Therefore, the ledger does **not** prove that the other historical SQL files were or were not executed. Live catalog evidence proves that many of their intended effects exist now, but cannot establish the exact execution date, exact script version, or whether changes were applied manually or by a different script.
+
+**Do not run `supabase db push`, `migration repair`, or replay the legacy scripts based on this document.** First create a reviewed canonical baseline and reconcile every remote/local version, including the missing base-schema provenance.
+
+## Repository inventory and naming hazards
+
+- Base files: `public/schema.sql`, `public/schema_driver_dashboard.sql`, `public/schema_driver_dashboard_v2.sql`, `public/schema_driver_dashboard_v3.sql`.
+- Legacy numbered files: `public/migration_v2.sql` through `public/migration_v24_*.sql`.
+- There are **two different v3 files**:
+  - `public/migration_v3.sql`: creates the singleton `settings` table.
+  - `public/migration-v3.sql` (hyphen): adds `sauces.image_url`.
+- There are two distinct v14 files: driver-cancellation history and customer push subscriptions.
+- v22, v23 and v24 each have a separate rollback script. Rollback scripts are not forward migrations and must not be included in forward replay order.
+- v10 filename contains a space: `public/migration_v10_menu_triangle 1.sql`.
+- Security PR migrations #6–#9 are branch-local, not a single ordered migration directory on `main`.
+
+## Reconciliation matrix
+
+Status describes **live effect evidence**, not historical execution proof.
+
+| File | Intended material effects | Live evidence | Assessment |
+|---|---|---|---|
+| v2 | `product_images`, `sauces`, `order_items.sauces` | Both tables and the JSONB snapshot column exist. | **Effects present** |
+| v3 (underscore) | Singleton `settings`, configuration columns and row | `settings` exists and one row with id=1 exists; later migrations removed some original settings columns. | **Effects present; later evolved** |
+| v3 (hyphen) | `sauces.image_url` | `sauces` exists; this column was not included in the narrow catalog projection, so verify separately before calling exact. | **Not fully verified** |
+| v4 | `categories.allows_sauces` | Column is absent; v6 explicitly drops it. | **Superseded; execution sequence ambiguous** |
+| v5 | `supplements`, `product_supplements`, `order_items.supplements` | Both tables and snapshot column exist. | **Effects present** |
+| v6 | `product_sauces`; drop `categories.allows_sauces` | Link table exists; old category column is absent. | **Effects present; seed row count not checked** |
+| v7 | `categories.image_url`, `promotions` | Column and table exist; promotions contains live rows. | **Effects present** |
+| v8 | `settings.all_category_image_url` | Column exists. | **Effect present** |
+| v9 | Remove tax/currency/card settings; cash default; add `orders.delivery_fee`; replace order-total function | Tax columns and old settings fields are absent; payment default is cash; delivery_fee exists. | **Effects present** |
+| v10 | TRIANGLE seed data, logo, categories, products, sauces and promotions | 11 expected category names exist; 59 products and 5 promotions exist; live sauce list has 3 names vs 4 in seed script; live logo URL differs from the seed URL. | **Partial / manually evolved data** |
+| v11 | Pending role, signup/role-escalation protections, access token/OTP and audit logging | Role-protection trigger and function exist; profiles are created pending per prior live-function inspection; orders access_token/OTP and audit_logs exist. | **Core effects present; full script not proven** |
+| v12 | service_role bypass in `prevent_self_role_escalation()` | Live function definition contains the `auth.role() = 'service_role'` bypass. | **Effect present** |
+| v13 | `orders.delivery_lat`, `delivery_lng`, `cancel_reason` | All three columns exist. | **Effects present** |
+| v14 driver cancel | Keep driver assignment for driver-initiated cancellation | Live `guard_delivery_transition()` definition matches the described cancellation behavior. | **Effect present** |
+| v14 push | `push_subscriptions` with RLS and no client policies | Table exists and RLS is enabled; no client policy was observed in the inspected policy set. | **Effects present** |
+| v15 | `profiles.is_online` | Column exists. | **Effect present** |
+| v16 | `orders.cancelled_by`, allowed-value check and index | Column and check constraint exist. | **Effects present** |
+| v17 | `settings.light_logo_url`, `dark_logo_url` | Both columns exist. | **Effects present** |
+| v18 | `product_variants`, `order_items.variant_id`, `variant_name` | Table, columns, FK and core checks exist. | **Effects present** |
+| v19 | `product_variants.image_url` | Column exists. | **Effect present** |
+| v20 | Variant stock, inventory variant reference, stock-restoration marker and stock functions | `product_variants.stock`, `inventory_logs.variant_id`, `orders.stock_restored_at`, stock triggers/functions exist. | **Core effects present; full function-body equivalence not established** |
+| v21 | Product badge and `settings.free_delivery_threshold` | `products.badge`, its allowed-value check and free-delivery setting exist. | **Effects present** |
+| v22 | Pack flag, `pack_items`, order item pack snapshot | `products.is_pack`, `pack_items`, and `order_items.pack_contents` exist; RLS enabled on pack_items. | **Effects present** |
+| v23 | Variant-aware pack item uniqueness and `pack_items.variant_id` | Variant FK exists and unique index `pack_items_unique_line` exists. | **Effects present** |
+| v24 | `settings.default_theme`, `brand_color_2` and checks | Both columns and their check constraints exist. | **Effects present** |
+| `supabase-migration-security.sql` | order access token/OTP, audit_logs and non-negative checks | Main columns/table and product price/stock plus variant stock checks exist. | **Partial effects present; full ACL/policy equivalence not verified** |
+
+## Important live catalog observations
+
+1. All 17 inspected application tables exist: audit_logs, categories, inventory_logs, order_items, orders, pack_items, product_images, product_sauces, product_supplements, product_variants, products, profiles, promotions, push_subscriptions, sauces, settings and supplements.
+2. RLS is enabled on all 17 inspected tables. RLS is **not forced** on them; this is recorded as a catalog fact, not automatically a defect.
+3. The public Storage bucket `menu-images` exists and is public. Its `file_size_limit` and `allowed_mime_types` are null (no bucket-level restriction was observed in those fields).
+4. The live `is_staff()` definition still includes `delivery_driver`. This is one of the security defects addressed by PR #9; the PR remains unmerged.
+5. The live `guard_delivery_transition()` is SECURITY INVOKER and has no pinned search_path in its current catalog configuration. PR #8 addresses the search_path hardening.
+6. The live stock-related SECURITY DEFINER functions still show `search_path=public` in the inspected catalog. This must be considered when validating PR #8 and the legacy v20 function definitions.
+7. The live `orders` and `order_items` policies still include public INSERT policies in the inspected catalog. PR #6 addresses direct public inserts; PR #9 narrows RLS.
+8. The current live menu data has evolved beyond the literal v10 seed script: the stored logo URL differs, the live sauces list is not identical to the seed list, and counts alone cannot establish which rows came from that seed.
+
+## What remains unproven
+
+- Exact historical application time/source for every legacy script.
+- Whether all statements in v11 and `supabase-migration-security.sql` were applied exactly as written.
+- Exact historical contents of v10 seed data before subsequent admin edits.
+- Full function-body and ACL equivalence for every v20/security-script function.
+- All storage object policies, every table's complete constraints/indexes, and all grants/default ACLs across every schema were not exhaustively reconciled in this pass.
+- The original base schema provenance and the exact sequence among `schema.sql`, driver dashboard v1/v2/v3, and the numbered scripts.
+- Whether any manually applied SQL exists that was never committed to Git.
+
+## Required safe next steps
+
+1. Preserve a read-only snapshot of the complete production catalog (columns, types, constraints, indexes, triggers, function definitions/config/ACLs, policies, grants/default ACLs, storage buckets and policies).
+2. Compare the four base schema files and the root security script with the live catalog; identify the exact initial schema lineage.
+3. Retrieve the full remote migration ledger and compare it to every local script filename/version. Do not invent ledger rows for manually applied changes.
+4. Resolve the v3 naming collision, the two v14 scripts, and the rollback-file ordering explicitly.
+5. Build a canonical baseline from the **observed live schema**, then separately author forward-only migrations for the pending PR #6–#9 security changes. Review/test that plan on disposable PostgreSQL before any production rollout.
+6. Only after that, decide whether a migration-ledger repair is appropriate. Repair records history; it does not execute SQL and must not be used to disguise unknown history.
+7. Verify backups/PITR and stage API/browser/driver/admin flows before a separately approved production deployment.
+
+**Current decision: NO-GO for production migration deployment.** PRs #6–#9 remain open/draft/unmerged. This reconciliation document is documentation only and makes no database changes.
