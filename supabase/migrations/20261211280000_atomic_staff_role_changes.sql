@@ -18,7 +18,7 @@ declare
   v_admin_count bigint;
   v_new_role public.user_role;
 begin
-  if p_actor_id is null or p_target_id is null or p_actor_id = p_target_id then
+  if p_actor_id is null or p_target_id is null or p_actor_id = p_target_id or p_new_role is null then
     raise exception 'Invalid actor or target' using errcode = '22023';
   end if;
 
