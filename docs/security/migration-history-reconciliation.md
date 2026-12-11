@@ -66,8 +66,8 @@ Status describes **live effect evidence**, not historical execution proof.
 
 ## Important live catalog observations
 
-1. All 17 inspected application tables exist: audit_logs, categories, inventory_logs, order_items, orders, pack_items, product_images, product_sauces, product_supplements, product_variants, products, profiles, promotions, push_subscriptions, sauces, settings and supplements.
-2. RLS is enabled on all 17 inspected tables. RLS is **not forced** on them; this is recorded as a catalog fact, not automatically a defect. `push_subscriptions` and `audit_logs` have no client-facing RLS policies in the inspected catalog.
+1. All 18 inspected application tables exist: audit_logs, categories, inventory_logs, order_items, orders, pack_items, product_images, product_sauces, product_supplements, product_variants, products, profiles, promotions, push_subscriptions, sauces, settings and supplements.
+2. RLS is enabled on all 18 inspected tables. RLS is **not forced** on them; this is recorded as a catalog fact, not automatically a defect. `push_subscriptions` and `audit_logs` have no client-facing RLS policies in the inspected catalog.
 3. The public Storage bucket `menu-images` exists and is public. Its `file_size_limit` and `allowed_mime_types` are null (no bucket-level restriction was observed in those fields). Storage object policies allow public SELECT for this bucket and gate INSERT/UPDATE/DELETE through `is_admin()` (the policies target `public`, with the function deciding authorization).
 4. The live `is_staff()` definition still includes `delivery_driver`. This is one of the security defects addressed by PR #9; the PR remains unmerged.
 5. The live `guard_delivery_transition()` is SECURITY INVOKER and has no pinned search_path in its current catalog configuration. PR #8 addresses the search_path hardening.
@@ -77,13 +77,51 @@ Status describes **live effect evidence**, not historical execution proof.
 9. Sampled existing tables (`orders`, `order_items`, `products`, `profiles`, `settings`, `audit_logs`, `push_subscriptions`, `pack_items`) also show broad anon/authenticated table grants. RLS currently limits row access where policies are enabled; `audit_logs` and `push_subscriptions` have no policies and therefore fail closed for ordinary client roles. Broad grants remain risky if a future table is created without RLS or a policy is accidentally broadened.
 10. The current live menu data has evolved beyond the literal v10 seed script: the stored logo URL differs, the live sauces list is not identical to the seed list, and counts alone cannot establish which rows came from that seed.
 
+
+## Expanded privileges, policy and application-path review
+
+### Table privileges versus RLS
+
+A complete inventory of the 18 current `public` tables found that both `anon` and `authenticated` have all seven ordinary table-level privileges (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`) on every inspected table. This includes sensitive or server-managed tables such as `profiles`, `orders`, `order_items`, `audit_logs`, `inventory_logs`, `push_subscriptions`, and `pack_items`.
+
+This is a **least-privilege weakness**, but it must be described accurately: ordinary INSERT/UPDATE/DELETE still pass through RLS when RLS is enabled; broad SQL grants alone do not bypass RLS. `TRUNCATE` is not protected by RLS, which is why PR #7 is important. Tables with RLS enabled and no policies (`audit_logs`, `pack_items`, `push_subscriptions`) currently fail closed for anon/authenticated despite the broad table grants. The public API uses the server-side service-role client for those server operations.
+
+All 18 tables currently have RLS enabled and not forced. Every inspected table's current client-facing policy set is scoped to the `public` role target (rather than `authenticated`); several write policies depend on helper functions such as `is_staff()` / `is_admin()`. PR #9 moves staff policies to authenticated and removes unnecessary direct order mutation paths. A separate least-privilege grant plan should revoke direct client DML broadly, then grant only the required SELECT privileges and any narrowly justified client operation. Do not blindly revoke SELECT: browser profile lookup and realtime subscriptions need to be preserved, and the menu/API read paths should be tested.
+
+### Application-path cross-check
+
+The inspected server routes use the service-role database client and enforce server authorization for writes:
+
+- `api/products.js`, `api/categories.js`, `api/sauces.js`, `api/inventory.js`: manager-only writes.
+- `api/settings.js`: admin-only writes.
+- `api/orders.js`: manager/staff/admin checks for management operations; public checkout is validated server-side.
+- `api/driver-orders.js`: authenticated driver/admin role check and order ownership checks.
+- The browser's `AuthContext` directly reads only the signed-in user's profile role; this depends on a narrow self-profile SELECT policy.
+- Product menu reads, variants, pack composition and order creation validation are handled through server API routes; server-side pack reads/writes use the service-role client. The lack of client RLS policies on `pack_items` therefore appears intentional for the current code path, but should be covered by integration tests.
+
+This review is based on source inspection of the current PR #9 branch. It does not substitute for live browser/API integration tests.
+
+### Duplicate constraints and indexes
+
+- No duplicate index definitions were found in the inspected public schema.
+- Four pairs of duplicate CHECK constraints were found:
+  - `products_price_check` and `products_price_nonneg`
+  - `products_stock_check` and `products_stock_nonneg`
+  - `sauces_price_check` and `sauces_price_nonneg`
+  - `supplements_price_check` and `supplements_price_nonneg`
+- Each pair enforces the same predicate. This is redundant validation and adds maintenance/write overhead, but does not by itself permit invalid data. Do not drop either constraint during security rollout; schedule cleanup separately after verifying migration provenance and dependency expectations.
+
+### SECURITY DEFINER function inventory
+
+The live public schema currently has 11 SECURITY DEFINER functions. All 11 show `search_path=public`; `is_driver()` currently has PUBLIC/anon EXECUTE, while the other inspected function ACLs are more restricted. PR #8 is intended to pin safe search paths and tighten helper-function/default EXECUTE privileges. This live inventory supports the need for PR #8 but does not prove the PR migration has been applied.
+
 ## What remains unproven
 
 - Exact historical application time/source for every legacy script.
 - Whether all statements in v11 and `supabase-migration-security.sql` were applied exactly as written.
 - Exact historical contents of v10 seed data before subsequent admin edits.
 - Full function-body and ACL equivalence for every v20/security-script function.
-- All tables' complete constraints/indexes and all grants/default ACLs across every schema were not exhaustively reconciled in this pass. The targeted default-ACL query covered public objects for postgres/supabase_admin, and storage.objects policies for the menu-images bucket.
+- All schemas outside public and storage.objects were not exhaustively reconciled in this pass. The public-table inventory, constraints, indexes, RLS, policies, targeted grants, public default ACLs for postgres/supabase_admin, and storage.objects policies for menu-images were inspected.
 - The original base schema provenance and the exact sequence among `schema.sql`, driver dashboard v1/v2/v3, and the numbered scripts. The current `schema.sql` overlaps v2; driver dashboard v3 overlaps driver columns/policies/functions that later v13/v14 files modify.
 - Whether any manually applied SQL exists that was never committed to Git.
 
