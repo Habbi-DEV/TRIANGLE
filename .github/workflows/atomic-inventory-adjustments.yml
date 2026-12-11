@@ -6,6 +6,12 @@ on:
       - 'api/inventory.js'
       - 'api/products.js'
       - 'api/orders.js'
+      - 'api/staff.js'
+      - 'api/push.js'
+      - 'api/_lib/order-ownership.js'
+      - 'tests/order-ownership.test.js'
+      - 'supabase/migrations/20261211280000_atomic_staff_role_changes.sql'
+      - 'supabase/tests/atomic-staff-role-changes.test.sql'
       - 'api/push.js'
       - 'api/_lib/order-ownership.js'
       - 'tests/order-ownership.test.js'
@@ -45,6 +51,37 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -f supabase/tests/atomic-inventory-adjustments.test.sql
+      - name: Run atomic staff role and admin preservation tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -f supabase/tests/atomic-staff-role-changes.test.sql
+      - name: Prove concurrent administrators cannot demote each other
+        env:
+          PGPASSWORD: postgres
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.profiles(id,email,role) VALUES
+            ('00000000-0000-0000-0000-000000000101','parallel-a@example.test','admin'),
+            ('00000000-0000-0000-0000-000000000102','parallel-b@example.test','admin');
+          SQL
+          set +e
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "SELECT public.set_staff_role('00000000-0000-0000-0000-000000000101','00000000-0000-0000-0000-000000000102','cashier')" >/tmp/role-a.log 2>&1 &
+          a=$!
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "SELECT public.set_staff_role('00000000-0000-0000-0000-000000000102','00000000-0000-0000-0000-000000000101','cashier')" >/tmp/role-b.log 2>&1 &
+          b=$!
+          wait "$a"; status_a=$?
+          wait "$b"; status_b=$?
+          set -e
+          if ! { [[ "$status_a" -eq 0 && "$status_b" -ne 0 ]] || [[ "$status_a" -ne 0 && "$status_b" -eq 0 ]]; }; then
+            cat /tmp/role-a.log /tmp/role-b.log
+            echo "Expected exactly one concurrent role change to succeed"
+            exit 1
+          fi
+          admin_count=$(psql -h localhost -U postgres -d triangle_inventory_test -Atc "SELECT count(*) FROM public.profiles WHERE role='admin'")
+          [[ "$admin_count" == "1" ]] || { echo "Concurrent role changes removed all administrators"; exit 1; }
+          echo "Concurrent admin demotion race test passed"
       - name: Prove concurrent inventory increments are not lost
         env:
           PGPASSWORD: postgres
@@ -73,4 +110,4 @@ jobs:
           [[ "$log_count" == "4" ]] || { echo "Concurrent adjustments did not produce four matching logs"; exit 1; }
           echo "Concurrent product and variant inventory adjustments passed"
       - name: Check modified API modules
-        run: node --check api/inventory.js && node --check api/products.js && node --check api/orders.js && node --check api/push.js && node --test tests/order-ownership.test.js
+        run: node --check api/inventory.js && node --check api/products.js && node --check api/orders.js && node --check api/push.js && node --check api/staff.js && node --test tests/order-ownership.test.js
