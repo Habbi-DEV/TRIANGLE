@@ -1,6 +1,9 @@
 name: Public TRUNCATE security regression
 
 on:
+  push:
+    branches:
+      - "security/revoke-public-truncate"
   pull_request:
     paths:
       - "supabase/migrations/**"
