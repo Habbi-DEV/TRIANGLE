@@ -3,6 +3,71 @@
 -- from pack_items and locks every affected stock row before the existing stock trigger runs.
 begin;
 
+-- Pack edits and checkout use the same lock order: pack_items table, then product rows.
+-- This makes the composition snapshot stable for the whole checkout transaction.
+create or replace function public.replace_pack_items(
+  p_pack_id bigint,
+  p_items jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_item record;
+  v_pack_id bigint;
+  v_product public.products%rowtype;
+begin
+  if p_pack_id is null or p_items is null
+     or pg_catalog.jsonb_typeof(p_items) <> 'array'
+     or pg_catalog.jsonb_array_length(p_items) > 50 then
+    raise exception 'Invalid Pack contents' using errcode = '22023';
+  end if;
+
+  lock table public.pack_items in row exclusive mode;
+  select id into v_pack_id from public.products where id=p_pack_id for update;
+  if not found then
+    raise exception 'Pack product not found' using errcode = 'P0001';
+  end if;
+
+  for v_item in
+    select x.product_id, x.variant_id, x.quantity
+      from pg_catalog.jsonb_to_recordset(p_items)
+        as x(product_id bigint, variant_id bigint, quantity integer)
+  loop
+    if v_item.product_id is null or v_item.quantity is null
+       or v_item.quantity < 1 or v_item.quantity > 20
+       or v_item.product_id = p_pack_id then
+      raise exception 'Invalid Pack component' using errcode = '22023';
+    end if;
+    select * into v_product from public.products where id=v_item.product_id;
+    if not found or not v_product.is_available or coalesce(v_product.is_pack,false) then
+      raise exception 'Pack components must be available non-Pack products' using errcode = '22023';
+    end if;
+    if v_item.variant_id is not null then
+      if not exists (
+        select 1 from public.product_variants pv
+         where pv.id=v_item.variant_id and pv.product_id=v_item.product_id and pv.is_available
+      ) then
+        raise exception 'Invalid Pack component variant' using errcode = '22023';
+      end if;
+    elsif exists (
+      select 1 from public.product_variants pv
+       where pv.product_id=v_item.product_id and pv.is_available
+    ) then
+      raise exception 'Choose a size for every Pack component with sizes' using errcode = '22023';
+    end if;
+  end loop;
+
+  delete from public.pack_items where pack_id=p_pack_id;
+  insert into public.pack_items(pack_id,product_id,quantity,variant_id)
+  select p_pack_id, x.product_id, x.quantity, x.variant_id
+    from pg_catalog.jsonb_to_recordset(p_items)
+      as x(product_id bigint, variant_id bigint, quantity integer);
+end;
+$;
+
 create or replace function public.create_order_with_items(
   p_order jsonb,
   p_items jsonb
@@ -327,5 +392,8 @@ $$;
 revoke all on function public.create_order_with_items(jsonb,jsonb)
   from public, anon, authenticated;
 grant execute on function public.create_order_with_items(jsonb,jsonb) to service_role;
+revoke all on function public.replace_pack_items(bigint,jsonb)
+  from public, anon, authenticated;
+grant execute on function public.replace_pack_items(bigint,jsonb) to service_role;
 
 commit;
