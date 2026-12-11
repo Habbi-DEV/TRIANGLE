@@ -211,14 +211,19 @@ export default async function handler(req, res) {
           ? `${CUSTOMER_CANCEL_REASON_LABEL[reason]}: ${cleanNote}`
           : CUSTOMER_CANCEL_REASON_LABEL[reason];
 
-        const { data: updated, error: updateErr } = await supabase
-          .from('orders')
-          .update({ status: 'cancelled', cancel_reason, cancelled_by: 'customer' })
-          .eq('id', orderId).eq('status', 'pending')
-          .select().single();
-        if (updateErr || !updated) {
-          return res.status(409).json({ error: 'This order can no longer be cancelled — please refresh.' });
+        const { data: updated, error: updateErr } = await supabase.rpc('cancel_order_by_customer', {
+          p_order_id: orderId,
+          p_access_token: order_token,
+          p_cancel_reason: cancel_reason,
+        });
+        if (updateErr) {
+          if (updateErr.code === 'P0001') {
+            return res.status(409).json({ error: 'This order can no longer be cancelled — please refresh.' });
+          }
+          if (updateErr.code === '42501') return res.status(403).json({ error: 'Forbidden' });
+          return internalError(res, updateErr, 'customer order cancellation');
         }
+        if (!updated) return res.status(404).json({ error: 'Order not found' });
 
         const { delivery_otp: _cOtp, access_token: _cTok, ...safeCancelled } = updated;
         res.status(200).json(safeCancelled);
@@ -228,16 +233,6 @@ export default async function handler(req, res) {
           actorId: null, action: 'order.customer_cancel', entity: 'orders', entityId: orderId,
           meta: { reason, note: cleanNote || undefined },
         }).catch(console.error);
-
-        // Atomic + idempotent restore (per size when the line has one) done
-        // in SQL — see migration_v20_variant_stock.sql. Safe to call twice.
-        (async () => {
-          const { error: restoreErr } = await supabase.rpc('restore_order_stock', {
-            p_order_id: existing.id,
-            p_note: `Order #${existing.id + 1000} cancelled by customer — stock restored`,
-          });
-          if (restoreErr) console.error(`Stock restore failed for order #${existing.id}:`, restoreErr);
-        })().catch(console.error);
 
         if (existing.order_type === 'dine_in' && existing.table_number) {
           supabase.from('tables').update({ status: 'available' }).eq('table_number', existing.table_number)
@@ -511,11 +506,27 @@ export default async function handler(req, res) {
         }
       }
 
-      const { data, error } = await supabase
-        .from('orders')
-        .update(status === 'cancelled' ? { status, cancelled_by: 'staff' } : { status })
-        .eq('id', orderId).select().single();
+      let data;
+      let error;
+      if (status === 'cancelled') {
+        const result = await supabase.rpc('cancel_order_by_staff', {
+          p_order_id: orderId,
+          p_expected_status: existing.status,
+        });
+        data = result.data;
+        error = result.error;
+        if (error?.code === 'P0001') {
+          return res.status(409).json({ error: 'Order status changed — please refresh.' });
+        }
+      } else {
+        const result = await supabase.from('orders')
+          .update({ status })
+          .eq('id', orderId).eq('status', existing.status).select().single();
+        data = result.data;
+        error = result.error;
+      }
       if (error) return internalError(res, error, 'orders update');
+      if (!data) return res.status(409).json({ error: 'Order status changed — please refresh.' });
       const { delivery_otp: _o, access_token: _t, ...safe } = data;
       // Return to client immediately (0ms perceived) — side effects run fire-and-forget
       res.status(200).json(safe);
@@ -528,16 +539,6 @@ export default async function handler(req, res) {
         else if (status === 'cancelled' && existing.status === 'ready' && !existing.driver_id) {
           broadcastDriverEvent(DRIVER_EVENTS.REMOVED, existing.id).catch(console.error);
         }
-      }
-
-      if (status === 'cancelled' && existing.status !== 'cancelled') {
-        (async () => {
-          const { error: restoreErr } = await supabase.rpc('restore_order_stock', {
-            p_order_id: existing.id,
-            p_note: `Order #${existing.id + 1000} cancelled — stock restored`,
-          });
-          if (restoreErr) console.error(`Stock restore failed for cancelled order #${existing.id}:`, restoreErr);
-        })().catch(console.error);
       }
 
       if (['completed', 'cancelled'].includes(status) && existing.table_number && existing.order_type === 'dine_in') {
@@ -564,9 +565,11 @@ export default async function handler(req, res) {
       const { id } = req.body || {};
       const orderId = toId(id);
       if (!orderId) return res.status(400).json({ error: 'Invalid id' });
-      await supabase.from('order_items').delete().eq('order_id', orderId);
-      const { error } = await supabase.from('orders').delete().eq('id', orderId);
-      if (error) return internalError(res, error, 'orders delete');
+      const { data: deleted, error } = await supabase.rpc('delete_order_and_restore_stock', {
+        p_order_id: orderId,
+      });
+      if (error) return internalError(res, error, 'orders delete and stock restore');
+      if (!deleted) return res.status(404).json({ error: 'Order not found' });
       await audit(supabase, { actorId: admin.id, action: 'order.delete', entity: 'orders', entityId: orderId });
       return res.status(200).json({ ok: true });
     }
