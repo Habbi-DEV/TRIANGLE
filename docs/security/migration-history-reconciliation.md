@@ -78,6 +78,15 @@ Status describes **live effect evidence**, not historical execution proof.
 10. The current live menu data has evolved beyond the literal v10 seed script: the stored logo URL differs, the live sauces list is not identical to the seed list, and counts alone cannot establish which rows came from that seed.
 
 
+
+### Base schema lineage findings
+
+- `public/schema.sql` is a core initial schema, not a complete export of the current production database. It declares the original `user_role` enum without `pending`; the live enum contains the additional `pending` value, consistent with the v11 role-hardening evolution.
+- The core schema creates the initial POS/menu tables and includes the current public INSERT policies for `orders` and `order_items`. The live database retains those policy names and their permissive `WITH CHECK (true)` definitions.
+- The current live schema has evolved beyond that base file with delivery fields/status, settings, promotions, sauces/supplements relations, product variants, pack composition, push subscriptions, audit logs, and additional order/security fields. These are layered through the numbered scripts and driver-dashboard schema files.
+- `schema_driver_dashboard.sql`, `_v2.sql`, and `_v3.sql` are not interchangeable: v2 re-creates/replaces the reset-on-cancel trigger and policies, while v3 removes the old reset function and installs `guard_delivery_transition()`. The live database currently has the v3-style guard function/trigger, so v3 is the closest observed lineage for delivery transitions. This still does not prove the exact file was executed.
+- Consequently, neither `schema.sql` nor any single driver-dashboard schema file is safe to replay against production as a migration. Treat them as historical source material only until a canonical live-schema baseline is generated and reviewed.
+
 ## Expanded privileges, policy and application-path review
 
 ### Table privileges versus RLS
