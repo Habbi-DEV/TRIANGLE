@@ -18,6 +18,9 @@ export default async function handler(req, res) {
       if (!rateLimit(req, res, { max: 10, windowMs: 60_000, key: 'push-sub' })) return;
       const { order_id, order_token, subscription } = req.body || {};
       const orderId = toId(order_id);
+      if (typeof order_token !== 'string' || !order_token.trim()) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
       const endpoint = subscription?.endpoint;
       const p256dh = subscription?.keys?.p256dh;
       const auth = subscription?.keys?.auth;
@@ -35,10 +38,10 @@ export default async function handler(req, res) {
       if (!/^[A-Za-z0-9+/=_-]{10,200}$/.test(auth) || auth.length > 200) {
         return res.status(400).json({ error: 'Invalid subscription auth' });
       }
-      // Ownership proof: order must exist; if it has access_token, token must match.
+      // Ownership proof must fail closed for both current and legacy orders.
       const { data: order } = await supabase.from('orders').select('id, access_token').eq('id', orderId).single();
       if (!order) return res.status(404).json({ error: 'Order not found' });
-      if (order.access_token && order_token !== order.access_token) {
+      if (!order.access_token || order_token.trim() !== order.access_token) {
         return res.status(403).json({ error: 'Forbidden' });
       }
 
