@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import supabase from './_lib/db-client.js';
-import { setCors, requireManager, requireAdmin, requireStaff } from './_lib/auth.js';
+import { setCors, requireManager, requireAdmin } from './_lib/auth.js';
 import { broadcastDriverEvent, DRIVER_EVENTS } from './_lib/broadcast.js';
 import { sendPushToOrder } from './_lib/push.js';
 import {
@@ -94,10 +94,12 @@ export default async function handler(req, res) {
         const authH = req.headers.authorization;
         let isStaff = false;
         if (authH) {
-          const u = await requireStaff(req, res).catch(() => null);
-          // requireStaff already sent response on failure; guard double-send:
+          // Full order details and customer secrets are manager-only.
+          // Drivers must use /api/driver-orders, which scopes rows to their
+          // assignment and strips delivery_otp/access_token from responses.
+          const u = await requireManager(req, res);
           if (u) isStaff = true;
-          else return; // response already sent (401/403)
+          else return; // requireManager already sent 401/403
         }
         if (!isStaff) {
           // Customer path: must match access_token column if present, else
