@@ -68,12 +68,14 @@ Status describes **live effect evidence**, not historical execution proof.
 
 1. All 17 inspected application tables exist: audit_logs, categories, inventory_logs, order_items, orders, pack_items, product_images, product_sauces, product_supplements, product_variants, products, profiles, promotions, push_subscriptions, sauces, settings and supplements.
 2. RLS is enabled on all 17 inspected tables. RLS is **not forced** on them; this is recorded as a catalog fact, not automatically a defect. `push_subscriptions` and `audit_logs` have no client-facing RLS policies in the inspected catalog.
-3. The public Storage bucket `menu-images` exists and is public. Its `file_size_limit` and `allowed_mime_types` are null (no bucket-level restriction was observed in those fields).
+3. The public Storage bucket `menu-images` exists and is public. Its `file_size_limit` and `allowed_mime_types` are null (no bucket-level restriction was observed in those fields). Storage object policies allow public SELECT for this bucket and gate INSERT/UPDATE/DELETE through `is_admin()` (the policies target `public`, with the function deciding authorization).
 4. The live `is_staff()` definition still includes `delivery_driver`. This is one of the security defects addressed by PR #9; the PR remains unmerged.
 5. The live `guard_delivery_transition()` is SECURITY INVOKER and has no pinned search_path in its current catalog configuration. PR #8 addresses the search_path hardening.
 6. The live stock-related SECURITY DEFINER functions still show `search_path=public` in the inspected catalog. This must be considered when validating PR #8 and the legacy v20 function definitions.
 7. The live `orders` and `order_items` policies still include public INSERT policies in the inspected catalog. PR #6 addresses direct public inserts; PR #9 narrows RLS.
-8. The current live menu data has evolved beyond the literal v10 seed script: the stored logo URL differs, the live sauces list is not identical to the seed list, and counts alone cannot establish which rows came from that seed.
+8. Default ACL inspection found broad defaults for both `postgres` and `supabase_admin` in `public`: future tables grant anon/authenticated all table privileges (including TRUNCATE), future sequences grant anon/authenticated sequence privileges, and future functions grant anon/authenticated EXECUTE. PR #7 removes only the TRUNCATE part of the table default ACL; PR #8 addresses default function EXECUTE. Other default table/sequence grants remain a separate hardening question and must be assessed against RLS and application needs.
+9. Sampled existing tables (`orders`, `order_items`, `products`, `profiles`, `settings`, `audit_logs`, `push_subscriptions`, `pack_items`) also show broad anon/authenticated table grants. RLS currently limits row access where policies are enabled; `audit_logs` and `push_subscriptions` have no policies and therefore fail closed for ordinary client roles. Broad grants remain risky if a future table is created without RLS or a policy is accidentally broadened.
+10. The current live menu data has evolved beyond the literal v10 seed script: the stored logo URL differs, the live sauces list is not identical to the seed list, and counts alone cannot establish which rows came from that seed.
 
 ## What remains unproven
 
@@ -81,7 +83,7 @@ Status describes **live effect evidence**, not historical execution proof.
 - Whether all statements in v11 and `supabase-migration-security.sql` were applied exactly as written.
 - Exact historical contents of v10 seed data before subsequent admin edits.
 - Full function-body and ACL equivalence for every v20/security-script function.
-- All storage object policies, every table's complete constraints/indexes, and all grants/default ACLs across every schema were not exhaustively reconciled in this pass.
+- All tables' complete constraints/indexes and all grants/default ACLs across every schema were not exhaustively reconciled in this pass. The targeted default-ACL query covered public objects for postgres/supabase_admin, and storage.objects policies for the menu-images bucket.
 - The original base schema provenance and the exact sequence among `schema.sql`, driver dashboard v1/v2/v3, and the numbered scripts. The current `schema.sql` overlaps v2; driver dashboard v3 overlaps driver columns/policies/functions that later v13/v14 files modify.
 - Whether any manually applied SQL exists that was never committed to Git.
 
