@@ -171,3 +171,19 @@ The production ACL snapshot showed anon and authenticated held INSERT, UPDATE, D
 ## Storage upload hardening (PR #9 follow-up, 2026-12-11)
 
 The read-only production Storage audit found `menu-images` is intentionally public for image delivery, but its bucket-level `file_size_limit` and `allowed_mime_types` were both NULL. The app's `api/upload.js` route already authenticates admins, limits uploads to 3 MB, validates actual WebP/GIF signatures, and writes through the service-role client. Production inventory contained 83 WebP images plus two empty folder placeholders; no existing object exceeded 3 MB. The migration `20261211210000_harden_menu_storage.sql` sets the bucket limit to 3 MB and allowed MIME types to WebP/GIF, removes direct browser INSERT/UPDATE/DELETE policies on `storage.objects`, and preserves the public SELECT policy. It does not alter or delete existing objects. This migration is branch-local and has not been applied to production.
+
+
+## Forward-replay hazards confirmed by source inspection (2026-12-11)
+
+The numbered SQL files are not a safe replay queue, even when their intended schema effects are already visible:
+
+- `migration_v10_menu_triangle 1.sql` is a data/seed script, not schema-only. It updates product records, sets stock values, deletes promotion rows by image URL pattern, then inserts promotions. Replaying it could overwrite live catalog values or remove promotions created/edited after its original use. Do not include it in a schema baseline replay.
+- `migration_v15_driver_online_status.sql` adds `profiles.is_online` and then resets every delivery driver's online status to false. That UPDATE is a one-time operational data change and must not be replayed during a schema reconstruction.
+- `migration_v20_variant_stock.sql` backfills variant stock and replaces stock-decrement/restoration functions and triggers. Its data backfill and function changes need semantic comparison against live definitions and current inventory before any forward migration is authored.
+- The two v14 scripts are independent features but share the same informal version label. They cannot both be mapped to a single migration version without distinct canonical timestamps/names.
+- The base `schema.sql` and driver-dashboard v1/v2/v3 files are bootstrap/evolution snapshots with overlapping CREATE/ALTER/policy/trigger statements, not a linear, idempotent migration series.
+- The remote ledger's three v11 entries do not identify the exact historical source files for all live v11 effects. The v12 live function effect is observable, but no matching ledger row or uniquely attributable execution record was found.
+
+### Practical migration decision
+
+Do not convert every `migration_v*.sql` file mechanically into `supabase/migrations`. First derive a schema-only baseline from a reviewed production catalog snapshot. Then author new forward-only security migrations from the live state, preserving live data and explicitly testing each change on a disposable PostgreSQL 16 database. Keep historical scripts as archived evidence; do not replay seed, stock-backfill, rollback, or bootstrap scripts. Migration-ledger repair remains a separate, later decision and must record only versions whose execution can be substantiated.
