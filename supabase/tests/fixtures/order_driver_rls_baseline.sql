@@ -4,6 +4,7 @@ begin
   if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
   if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
   if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if;
+  if not exists (select 1 from pg_roles where rolname='supabase_admin') then create role supabase_admin nologin; end if;
 end $$;
 
 create schema if not exists auth;
@@ -27,6 +28,9 @@ create table public.order_items (
 create table public.products (id bigint primary key, name text not null);
 
 create table public.categories(id bigint);
+create table public.audit_logs(id bigint);
+create table public.pack_items(id bigint);
+create table public.push_subscriptions(id bigint);
 create table public.inventory_logs(id bigint);
 create table public.product_images(id bigint);
 create table public.product_sauces(id bigint);
@@ -44,7 +48,7 @@ begin
   foreach t in array array[
     'orders','order_items','products','profiles','categories','inventory_logs',
     'product_images','product_sauces','product_supplements','product_variants',
-    'promotions','sauces','settings','supplements','tables'
+    'promotions','sauces','settings','supplements','tables','audit_logs','pack_items','push_subscriptions'
   ] loop
     execute format('alter table public.%I enable row level security',t);
   end loop;
@@ -53,6 +57,11 @@ end $$;
 grant usage on schema public to anon, authenticated, service_role;
 grant select, insert, update, delete on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
+
+alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema public grant all on sequences to anon, authenticated, service_role;
 
 create function public.is_admin() returns boolean language sql stable security definer set search_path=public as $$
   select exists(select 1 from public.profiles p where p.id=auth.uid() and p.role='admin')
