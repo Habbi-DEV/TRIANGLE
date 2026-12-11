@@ -60,7 +60,7 @@ jobs:
           create or replace function public.decrement_product_stock() returns trigger language plpgsql as $$ begin return new; end $$;
           create or replace function public.handle_new_user() returns trigger language plpgsql as $$ begin return new; end $$;
           create or replace function public.recalc_order_totals() returns trigger language plpgsql as $$ begin return new; end $$;
-          create or replace function public.restore_order_stock(bigint,text) returns void language plpgsql as $ begin return; end $;
+          create or replace function public.restore_order_stock(bigint,text) returns void language plpgsql as $restore$ begin return; end $restore$;
           create or replace function public.sync_product_stock_from_variants() returns trigger language plpgsql as $$ begin return new; end $$;
           create or replace function public.sync_table_occupancy() returns trigger language plpgsql as $$ begin return new; end $$;
           create or replace function public.guard_delivery_transition() returns trigger language plpgsql as $$ begin return new; end $$;
