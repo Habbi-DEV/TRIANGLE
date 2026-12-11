@@ -5,6 +5,7 @@ on:
     paths:
       - 'api/inventory.js'
       - 'api/products.js'
+      - 'api/orders.js'
       - 'supabase/migrations/20261211270000_atomic_inventory_adjustments.sql'
       - 'supabase/tests/atomic-inventory-adjustments.test.sql'
       - '.github/workflows/atomic-inventory-adjustments.yml'
@@ -76,4 +77,4 @@ jobs:
           SQL
           echo "Concurrent product and variant inventory adjustments passed"
       - name: Check modified API modules
-        run: node --check api/inventory.js && node --check api/products.js
+        run: node --check api/inventory.js && node --check api/products.js && node --check api/orders.js
