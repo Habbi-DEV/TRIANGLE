@@ -103,4 +103,4 @@ begin
   if auth.role() <> 'service_role' then raise exception 'auth.role qualification failed'; end if;
 end $$;
 
-do $ begin raise notice 'PASS: function privilege, empty search_path, and runtime auth helper assertions passed'; end $;
+do $$ begin raise notice 'PASS: function privilege, empty search_path, and runtime auth helper assertions passed'; end $$;
