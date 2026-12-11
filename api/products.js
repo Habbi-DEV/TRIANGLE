@@ -71,12 +71,16 @@ async function validatePackItems(raw, packId = null) {
 }
 
 async function savePackItems(packId, items) {
-  const { error: delErr } = await supabase.from('pack_items').delete().eq('pack_id', packId);
-  if (delErr) throw delErr;
-  if (!items.length) return;
-  const { error: insErr } = await supabase.from('pack_items')
-    .insert(items.map((i) => ({ pack_id: packId, product_id: i.product_id, quantity: i.quantity, ...(i.variant_id ? { variant_id: i.variant_id } : {}) })));
-  if (insErr) throw insErr;
+  // One database transaction, serialized against checkout's Pack snapshot lock.
+  const { error } = await supabase.rpc('replace_pack_items', {
+    p_pack_id: packId,
+    p_items: items.map((i) => ({
+      product_id: i.product_id,
+      variant_id: i.variant_id ?? null,
+      quantity: i.quantity,
+    })),
+  });
+  if (error) throw error;
 }
 
 async function handleProductVariants(req, res) {
