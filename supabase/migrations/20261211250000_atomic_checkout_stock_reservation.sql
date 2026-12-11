@@ -240,8 +240,6 @@ begin
   end loop;
 
   -- Parent product rows follow in one global ascending product-id order.
-
-  -- Parent product rows follow in one global ascending product-id order.
   for r in
     with line_items as materialized (
       select x.product_id, x.variant_id, x.quantity
