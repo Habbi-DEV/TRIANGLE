@@ -1,6 +1,7 @@
 import supabase from './_lib/db-client.js';
 import { setCors } from './_lib/auth.js';
 import { internalError, toId, rateLimit } from './_lib/validate.js';
+import { hasOrderOwnership } from './_lib/order-ownership.js';
 
 // GET public (VAPID key only). POST hardened (FIX C3).
 export default async function handler(req, res) {
@@ -41,7 +42,7 @@ export default async function handler(req, res) {
       // Ownership proof must fail closed for both current and legacy orders.
       const { data: order } = await supabase.from('orders').select('id, access_token').eq('id', orderId).single();
       if (!order) return res.status(404).json({ error: 'Order not found' });
-      if (!order.access_token || order_token.trim() !== order.access_token) {
+      if (!hasOrderOwnership(order, order_token)) {
         return res.status(403).json({ error: 'Forbidden' });
       }
 
