@@ -42,7 +42,7 @@ as $function$
     select 1
     from public.profiles as p
     where p.id = auth.uid()
-      and p.role in ('admin', 'cashier', 'kitchen', 'delivery_driver')
+      and p.role in ('admin', 'cashier', 'kitchen')
   );
 $function$;
 
