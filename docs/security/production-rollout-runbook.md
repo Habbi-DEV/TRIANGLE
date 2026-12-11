@@ -21,7 +21,7 @@ The seven security migrations below are **not** in the remote ledger and have **
 3. `20261211171000_harden_security_definer_functions.sql`
 4. `20261211180000_restrict_order_driver_rls.sql`
 5. `20261211190000_restrict_profile_updates.sql`
-6. `20261211200000_revoke_browser_table_writes.sql`, and `20261211210000_harden_menu_storage.sql`
+6. `20261211200000_revoke_browser_table_writes.sql`
 7. `20261211210000_harden_menu_storage.sql`
 
 Confirmed production exposure before remediation:
@@ -46,7 +46,7 @@ Each security PR branch currently contains only its own new timestamped migratio
 - PR #6 branch: only `20261209041700_restrict_public_order_inserts.sql`
 - PR #7 branch: only `20261211170000_revoke_public_truncate.sql`
 - PR #8 branch: only `20261211171000_harden_security_definer_functions.sql`
-- PR #9 branch: `20261211180000_restrict_order_driver_rls.sql`, `20261211190000_restrict_profile_updates.sql`, and `20261211200000_revoke_browser_table_writes.sql`
+- PR #9 branch: `20261211180000_restrict_order_driver_rls.sql`, `20261211190000_restrict_profile_updates.sql`, `20261211200000_revoke_browser_table_writes.sql`, and `20261211210000_harden_menu_storage.sql`
 
 The combined CI workflow explicitly fetches the other three branches and applies their SQL files in timestamp order. This is valid for that disposable test, but it does **not** create a deployable migration directory on any current branch. Do not point Supabase CLI at PR #9's branch and assume it contains all seven security migrations.
 
