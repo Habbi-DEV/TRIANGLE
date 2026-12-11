@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "security/restrict-order-and-driver-rls"
+      - "security/harden-definer-functions"
   pull_request:
     paths:
       - "supabase/migrations/**"
