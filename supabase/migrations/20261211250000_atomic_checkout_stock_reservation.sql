@@ -398,7 +398,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $restore_stock$
 declare
   r record;
   component record;
@@ -557,7 +557,7 @@ begin
 
   return true;
 end;
-$;
+$restore_stock$;
 
 revoke all on function public.create_order_with_items(jsonb,jsonb)
   from public, anon, authenticated;
