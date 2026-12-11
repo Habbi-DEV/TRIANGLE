@@ -17,7 +17,7 @@ begin
         'guard_delivery_transition'
       )
   loop
-    select setting into path_setting
+    select option_value into path_setting
     from pg_options_to_table((select proconfig from pg_proc where oid=fn.oid))
     where option_name='search_path';
 
