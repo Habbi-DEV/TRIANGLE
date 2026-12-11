@@ -237,11 +237,6 @@ export default async function handler(req, res) {
           meta: { reason, note: cleanNote || undefined },
         }).catch(console.error);
 
-        if (existing.order_type === 'dine_in' && existing.table_number) {
-          supabase.from('tables').update({ status: 'available' }).eq('table_number', existing.table_number)
-            .then(({ error }) => { if (error) console.error('[tables available]', error); });
-        }
-
         sendPushToOrder(existing.id, {
           title: 'TRIANGLE', body: pushBodyFor('cancelled', existing.order_type),
           tag: `order-${existing.id}`, url: '/',
@@ -480,12 +475,6 @@ export default async function handler(req, res) {
         return internalError(res, new Error('Atomic checkout returned an incomplete result'), 'atomic order checkout');
       }
 
-      if (order_type === 'dine_in') {
-        (async () => {
-          const { error } = await supabase.from('tables').update({ status: 'occupied' }).eq('table_number', tableNum);
-          if (error) console.error('[tables occupied]', error);
-        })().catch(console.error);
-      }
       // Never expose delivery_otp to the customer browser; only access_token for tracking + push.
       const { delivery_otp: _otp, ...safeOrder } = order;
       return res.status(201).json({ ...safeOrder, items: savedItems, order_token: access_token });
@@ -547,13 +536,6 @@ export default async function handler(req, res) {
         else if (status === 'cancelled' && existing.status === 'ready' && !existing.driver_id) {
           broadcastDriverEvent(DRIVER_EVENTS.REMOVED, existing.id).catch(console.error);
         }
-      }
-
-      if (['completed', 'cancelled'].includes(status) && existing.table_number && existing.order_type === 'dine_in') {
-        (async () => {
-          const { error } = await supabase.from('tables').update({ status: 'available' }).eq('table_number', existing.table_number);
-          if (error) console.error('[tables available]', error);
-        })().catch(console.error);
       }
 
       sendPushToOrder(existing.id, {
