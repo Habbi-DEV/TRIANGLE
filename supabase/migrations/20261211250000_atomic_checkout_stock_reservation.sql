@@ -216,30 +216,6 @@ begin
     ),
     raw_demand as (
       select li.product_id, li.variant_id, li.quantity::bigint as qty
-        from line_items li
-      union all
-      select pi.product_id, pi.variant_id,
-             (li.quantity::bigint * pi.quantity::bigint) as qty
-        from line_items li
-        join public.products pack on pack.id = li.product_id and pack.is_pack
-        join public.pack_items pi on pi.pack_id = li.product_id
-    )
-    select distinct product_id from raw_demand order by product_id
-  loop
-    select * into v_product from public.products where id = r.product_id for update;
-    if not found or not v_product.is_available then
-      raise exception 'Unknown or unavailable stock product %', r.product_id using errcode = 'P0001';
-    end if;
-  end loop;
-
-  for r in
-    with line_items as materialized (
-      select x.product_id, x.variant_id, x.quantity
-        from pg_catalog.jsonb_to_recordset(p_items)
-          as x(product_id bigint, variant_id bigint, quantity integer)
-    ),
-    raw_demand as (
-      select li.product_id, li.variant_id, li.quantity::bigint as qty
         from line_items li where li.variant_id is not null
       union all
       select pi.product_id, pi.variant_id,
@@ -264,6 +240,32 @@ begin
   end loop;
 
   -- Parent product rows follow in one global ascending product-id order.
+
+  -- Parent product rows follow in one global ascending product-id order.
+  for r in
+    with line_items as materialized (
+      select x.product_id, x.variant_id, x.quantity
+        from pg_catalog.jsonb_to_recordset(p_items)
+          as x(product_id bigint, variant_id bigint, quantity integer)
+    ),
+    raw_demand as (
+      select li.product_id, li.variant_id, li.quantity::bigint as qty
+        from line_items li
+      union all
+      select pi.product_id, pi.variant_id,
+             (li.quantity::bigint * pi.quantity::bigint) as qty
+        from line_items li
+        join public.products pack on pack.id = li.product_id and pack.is_pack
+        join public.pack_items pi on pi.pack_id = li.product_id
+    )
+    select distinct product_id from raw_demand order by product_id
+  loop
+    select * into v_product from public.products where id = r.product_id for update;
+    if not found or not v_product.is_available then
+      raise exception 'Unknown or unavailable stock product %', r.product_id using errcode = 'P0001';
+    end if;
+  end loop;
+
   -- Aggregate duplicate demand across direct lines and every Pack component,
   -- then verify the now-locked stock buckets before creating any order row.
   for r in
