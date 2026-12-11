@@ -14,14 +14,15 @@ The remote migration ledger currently lists only:
 - `20260829160458_v11_security_hardening`
 - `20260829160511_v11_security_hardening_fix2`
 
-The six security migrations below are **not** in the remote ledger and have **not** been applied to production:
+The seven security migrations below are **not** in the remote ledger and have **not** been applied to production:
 
 1. `20261209041700_restrict_public_order_inserts.sql`
 2. `20261211170000_revoke_public_truncate.sql`
 3. `20261211171000_harden_security_definer_functions.sql`
 4. `20261211180000_restrict_order_driver_rls.sql`
 5. `20261211190000_restrict_profile_updates.sql`
-6. `20261211200000_revoke_browser_table_writes.sql`
+6. `20261211200000_revoke_browser_table_writes.sql`, and `20261211210000_harden_menu_storage.sql`
+7. `20261211210000_harden_menu_storage.sql`
 
 Confirmed production exposure before remediation:
 
@@ -40,16 +41,16 @@ The production queries used for this audit were read-only. No production SQL or 
 
 A Git tree inspection shows that the default `main` branch has **no** `supabase/migrations/` directory. The existing historical SQL is stored as standalone files under `public/migration_v*.sql` and `supabase-migration-security.sql`, rather than as a complete timestamped Supabase migration chain.
 
-Each security PR branch currently contains only its own new timestamped migration (PR #9 now includes follow-up profile-write and browser-table-write migrations):
+Each security PR branch currently contains only its own new timestamped migration (PR #9 now includes follow-up profile-write, browser-table-write, and storage hardening migrations):
 
 - PR #6 branch: only `20261209041700_restrict_public_order_inserts.sql`
 - PR #7 branch: only `20261211170000_revoke_public_truncate.sql`
 - PR #8 branch: only `20261211171000_harden_security_definer_functions.sql`
 - PR #9 branch: `20261211180000_restrict_order_driver_rls.sql`, `20261211190000_restrict_profile_updates.sql`, and `20261211200000_revoke_browser_table_writes.sql`
 
-The combined CI workflow explicitly fetches the other three branches and applies their SQL files in timestamp order. This is valid for that disposable test, but it does **not** create a deployable migration directory on any current branch. Do not point Supabase CLI at PR #9's branch and assume it contains all six security migrations.
+The combined CI workflow explicitly fetches the other three branches and applies their SQL files in timestamp order. This is valid for that disposable test, but it does **not** create a deployable migration directory on any current branch. Do not point Supabase CLI at PR #9's branch and assume it contains all seven security migrations.
 
-Before using `supabase db push`, a separately reviewed integration/reconciliation change must establish one canonical migration history on a single branch. It must account for the legacy scripts, all remote ledger versions, and all schema changes that were applied manually. Do not copy the six files into production or invent baseline entries merely to make the CLI proceed.
+Before using `supabase db push`, a separately reviewed integration/reconciliation change must establish one canonical migration history on a single branch. It must account for the legacy scripts, all remote ledger versions, and all schema changes that were applied manually. Do not copy the seven files into production or invent baseline entries merely to make the CLI proceed.
 
 Additional comparison of legacy SQL with the live production catalog:
 
@@ -87,6 +88,7 @@ The intended order is timestamp order: **#6 → #7 → #8 → #9 order/driver RL
 - **#9 — order/driver RLS:** makes is_staff manager-only (admin/cashier/kitchen), limits order reads to authenticated managers and drivers in their delivery scope, removes direct browser order mutations, and moves named staff policies to authenticated.
 - **#9 follow-up — profile writes:** revokes direct UPDATE on profiles from PUBLIC/anon/authenticated while retaining service_role UPDATE; driver online/offline changes now use the existing authenticated `/api/driver-orders` route, scoped to the caller's own profile id.
 - **#9 follow-up — table/sequence ACLs:** removes browser INSERT/UPDATE/DELETE/REFERENCES/TRIGGER on all public tables and all sequence privileges; closes future default table/sequence grants while preserving existing SELECT and service_role access.
+- **#9 follow-up — Storage:** keeps `menu-images` publicly readable, limits new uploads to WebP/GIF and 3 MB, and removes direct browser write policies. The existing `/api/upload` route remains the upload path.
 
 The audited bodies of the functions whose search_path is changed use schema-qualified table/function references; `guard_delivery_transition()` has no table references. The PR8/PR9 helper definition is consistent: delivery_driver is excluded from is_staff.
 
@@ -99,10 +101,10 @@ The production ledger is incomplete relative to the project's historical manual 
 Therefore:
 
 - Do not run `supabase db push` blindly.
-- Do not mark any of the six new migrations as applied before its SQL has actually completed successfully on production.
+- Do not mark any of the seven new migrations as applied before its SQL has actually completed successfully on production.
 - Do not mark old migrations as applied merely because a similarly named function/policy currently exists. Verify the complete effect of each migration against the live schema first.
 - First inspect the repository's full migration directory and run `supabase migration list` against the linked project in a controlled workstation. Reconcile every historical local/remote mismatch before considering db push.
-- If the six new migrations are executed manually in the Dashboard after explicit approval, record each version as applied with the documented CLI command only **after** the corresponding SQL transaction has committed and post-checks pass:
+- If the seven new migrations are executed manually in the Dashboard after explicit approval, record each version as applied with the documented CLI command only **after** the corresponding SQL transaction has committed and post-checks pass:
   ```bash
   supabase migration repair --status applied 20261209041700
   ```
@@ -123,7 +125,7 @@ For each migration:
 6. Only then reconcile that migration's ledger entry, if it was applied manually.
 7. Record timestamp, operator, SQL checksum, result, and verification output.
 
-Do not combine all six into an unreviewed single SQL paste. Each migration is already transaction-wrapped, but confirm the SQL editor execution mode reports a committed transaction before proceeding.
+Do not combine all seven into an unreviewed single SQL paste. Each migration is already transaction-wrapped, but confirm the SQL editor execution mode reports a committed transaction before proceeding.
 
 ## 6. Application compatibility checks — no test orders
 
