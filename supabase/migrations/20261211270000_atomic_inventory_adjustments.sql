@@ -97,6 +97,73 @@ begin
 end;
 $adjust_inventory$;
 
+-- Absolute stock edits (product/variant forms) are serialized by the same
+-- stock row lock and write their inventory log in the adjustment transaction.
+create or replace function public.set_inventory_stock(
+  p_product_id bigint,
+  p_variant_id bigint,
+  p_target_stock integer,
+  p_reason text,
+  p_notes text,
+  p_actor_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $set_inventory$
+declare
+  v_current integer;
+  v_parent bigint;
+begin
+  if p_product_id is null or p_product_id <= 0
+     or p_target_stock is null or p_target_stock < 0 or p_target_stock > 1000000 then
+    raise exception 'Invalid target stock' using errcode = '22023';
+  end if;
+
+  if p_variant_id is not null then
+    select product_id, stock into v_parent, v_current
+      from public.product_variants
+     where id = p_variant_id
+     for update;
+    if not found or v_parent <> p_product_id then
+      raise exception 'Size not found for this product' using errcode = 'P0002';
+    end if;
+  else
+    select stock into v_current
+      from public.products
+     where id = p_product_id
+     for update;
+    if not found then
+      raise exception 'Product not found' using errcode = 'P0002';
+    end if;
+    if exists (
+      select 1 from public.product_variants where product_id = p_product_id
+    ) then
+      raise exception 'This product has sizes; adjust a size instead' using errcode = '22023';
+    end if;
+  end if;
+
+  if v_current = p_target_stock then
+    return pg_catalog.jsonb_build_object('stock', v_current, 'change', 0, 'log', null);
+  end if;
+
+  return public.adjust_inventory_stock(
+    p_product_id,
+    p_variant_id,
+    p_target_stock - v_current,
+    coalesce(nullif(p_reason, ''), 'correction'),
+    p_notes,
+    p_actor_id
+  );
+end;
+$set_inventory$;
+
+revoke all on function public.set_inventory_stock(bigint,bigint,integer,text,text,uuid)
+  from public, anon, authenticated;
+grant execute on function public.set_inventory_stock(bigint,bigint,integer,text,text,uuid)
+  to service_role;
+
 revoke all on function public.adjust_inventory_stock(bigint,bigint,integer,text,text,uuid)
   from public, anon, authenticated;
 grant execute on function public.adjust_inventory_stock(bigint,bigint,integer,text,text,uuid)
