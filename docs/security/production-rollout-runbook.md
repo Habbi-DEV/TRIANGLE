@@ -14,13 +14,14 @@ The remote migration ledger currently lists only:
 - `20260829160458_v11_security_hardening`
 - `20260829160511_v11_security_hardening_fix2`
 
-The five security migrations below are **not** in the remote ledger and have **not** been applied to production:
+The six security migrations below are **not** in the remote ledger and have **not** been applied to production:
 
 1. `20261209041700_restrict_public_order_inserts.sql`
 2. `20261211170000_revoke_public_truncate.sql`
 3. `20261211171000_harden_security_definer_functions.sql`
 4. `20261211180000_restrict_order_driver_rls.sql`
-5. `20261211190000_restrict_profile_updates.sql` and `20261211200000_revoke_browser_table_writes.sql`
+5. `20261211190000_restrict_profile_updates.sql`
+6. `20261211200000_revoke_browser_table_writes.sql`
 
 Confirmed production exposure before remediation:
 
@@ -44,11 +45,11 @@ Each security PR branch currently contains only its own new timestamped migratio
 - PR #6 branch: only `20261209041700_restrict_public_order_inserts.sql`
 - PR #7 branch: only `20261211170000_revoke_public_truncate.sql`
 - PR #8 branch: only `20261211171000_harden_security_definer_functions.sql`
-- PR #9 branch: `20261211180000_restrict_order_driver_rls.sql` and `20261211190000_restrict_profile_updates.sql`
+- PR #9 branch: `20261211180000_restrict_order_driver_rls.sql`, `20261211190000_restrict_profile_updates.sql`, and `20261211200000_revoke_browser_table_writes.sql`
 
-The combined CI workflow explicitly fetches the other three branches and applies their SQL files in timestamp order. This is valid for that disposable test, but it does **not** create a deployable migration directory on any current branch. Do not point Supabase CLI at PR #9's branch and assume it contains all four migrations.
+The combined CI workflow explicitly fetches the other three branches and applies their SQL files in timestamp order. This is valid for that disposable test, but it does **not** create a deployable migration directory on any current branch. Do not point Supabase CLI at PR #9's branch and assume it contains all six security migrations.
 
-Before using `supabase db push`, a separately reviewed integration/reconciliation change must establish one canonical migration history on a single branch. It must account for the legacy scripts, all remote ledger versions, and all schema changes that were applied manually. Do not copy the four files into production or invent baseline entries merely to make the CLI proceed.
+Before using `supabase db push`, a separately reviewed integration/reconciliation change must establish one canonical migration history on a single branch. It must account for the legacy scripts, all remote ledger versions, and all schema changes that were applied manually. Do not copy the six files into production or invent baseline entries merely to make the CLI proceed.
 
 Additional comparison of legacy SQL with the live production catalog:
 
@@ -98,10 +99,10 @@ The production ledger is incomplete relative to the project's historical manual 
 Therefore:
 
 - Do not run `supabase db push` blindly.
-- Do not mark any of the four new migrations as applied before its SQL has actually completed successfully on production.
+- Do not mark any of the six new migrations as applied before its SQL has actually completed successfully on production.
 - Do not mark old migrations as applied merely because a similarly named function/policy currently exists. Verify the complete effect of each migration against the live schema first.
 - First inspect the repository's full migration directory and run `supabase migration list` against the linked project in a controlled workstation. Reconcile every historical local/remote mismatch before considering db push.
-- If the four new migrations are executed manually in the Dashboard after explicit approval, record each version as applied with the documented CLI command only **after** the corresponding SQL transaction has committed and post-checks pass:
+- If the six new migrations are executed manually in the Dashboard after explicit approval, record each version as applied with the documented CLI command only **after** the corresponding SQL transaction has committed and post-checks pass:
   ```bash
   supabase migration repair --status applied 20261209041700
   ```
@@ -122,7 +123,7 @@ For each migration:
 6. Only then reconcile that migration's ledger entry, if it was applied manually.
 7. Record timestamp, operator, SQL checksum, result, and verification output.
 
-Do not combine all four into an unreviewed single SQL paste. Each migration is already transaction-wrapped, but confirm the SQL editor execution mode reports a committed transaction before proceeding.
+Do not combine all six into an unreviewed single SQL paste. Each migration is already transaction-wrapped, but confirm the SQL editor execution mode reports a committed transaction before proceeding.
 
 ## 6. Application compatibility checks — no test orders
 
