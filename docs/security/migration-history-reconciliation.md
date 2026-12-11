@@ -29,7 +29,7 @@ Therefore, the ledger does **not** prove that the other historical SQL files wer
 - There are two distinct v14 files: driver-cancellation history and customer push subscriptions.
 - v22, v23 and v24 each have a separate rollback script. Rollback scripts are not forward migrations and must not be included in forward replay order.
 - v10 filename contains a space: `public/migration_v10_menu_triangle 1.sql`.
-- Security PR migrations #6–#9 are branch-local (PR #9 includes two ordered migration files), not a single ordered migration directory on `main`.
+- Security PR migrations #6–#9 are branch-local (PR #9 includes three ordered migration files), not a single ordered migration directory on `main`.
 
 ## Reconciliation matrix
 
@@ -149,7 +149,7 @@ The live public schema currently has 11 SECURITY DEFINER functions. All 11 show 
 2. Compare the four base schema files and the root security script with the live catalog; identify the exact initial schema lineage.
 3. Retrieve the full remote migration ledger and compare it to every local script filename/version. Do not invent ledger rows for manually applied changes.
 4. Resolve the v3 naming collision, the two v14 scripts, and the rollback-file ordering explicitly.
-5. Build a canonical baseline from the **observed live schema**, then separately author forward-only migrations for the pending PR #6–#9 security changes. Review/test that plan on disposable PostgreSQL before any production rollout.
+5. Build a canonical baseline from the **observed live schema**, then separately author forward-only migrations for the pending six security migrations carried by PRs #6–#9. Review/test that plan on disposable PostgreSQL before any production rollout.
 6. Only after that, decide whether a migration-ledger repair is appropriate. Repair records history; it does not execute SQL and must not be used to disguise unknown history.
 7. Verify backups/PITR and stage API/browser/driver/admin flows before a separately approved production deployment.
 
