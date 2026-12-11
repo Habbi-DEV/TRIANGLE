@@ -29,26 +29,32 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
-      PGHOST: localhost
-      PGPORT: 5432
-      PGUSER: postgres
-      PGPASSWORD: postgres
-      PGDATABASE: triangle_security_test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
-
+      # Use the official PostgreSQL image as a disposable psql client.
+      # This avoids apt repositories on the hosted runner and uses no project secrets.
       - name: Prepare disposable baseline
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/order_security_baseline.sql
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_security_test \
+            -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/order_security_baseline.sql
 
       - name: Apply order security migration
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261209041700_restrict_public_order_inserts.sql
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_security_test \
+            -v ON_ERROR_STOP=1 -f supabase/migrations/20261209041700_restrict_public_order_inserts.sql
 
       - name: Run 20 order security regression checks
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/orders_security.test.sql
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_security_test \
+            -v ON_ERROR_STOP=1 -f supabase/tests/orders_security.test.sql
