@@ -87,7 +87,13 @@ alter function public.guard_delivery_transition() set search_path = '';
 revoke execute on function public.is_driver() from public, anon;
 grant execute on function public.is_driver() to authenticated, service_role;
 
--- New functions created by these owner roles must receive explicit client grants.
+-- PostgreSQL grants EXECUTE to PUBLIC by default for newly created functions.
+-- Revoke that global default as well as the explicit schema-level API grants.
+alter default privileges for role postgres
+  revoke execute on functions from public;
+alter default privileges for role supabase_admin
+  revoke execute on functions from public;
+
 alter default privileges for role postgres in schema public
   revoke execute on functions from anon, authenticated;
 alter default privileges for role supabase_admin in schema public
