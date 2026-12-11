@@ -80,7 +80,7 @@ Before any production rollout:
 
 ## 3. Migration review and order
 
-The intended order is timestamp order: **#6 → #7 → #8 → #9 order/driver RLS → #9 profile-write follow-up**.
+The intended order is timestamp order: **#6 → #7 → #8 → #9 order/driver RLS → #9 profile-write → #9 table/sequence ACLs → #9 Storage hardening**.
 
 - **#6 — restrict public order inserts:** drops broad public INSERT policies, revokes direct INSERT on orders/order_items, and removes client sequence access. It asserts service_role can still insert and use the identity sequences.
 - **#7 — revoke public TRUNCATE:** removes TRUNCATE from PUBLIC/anon/authenticated on existing public tables and from the relevant future-table defaults. TRUNCATE bypasses RLS.
