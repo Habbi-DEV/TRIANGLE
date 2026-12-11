@@ -8,6 +8,9 @@ begin
   if has_table_privilege('authenticated','public.order_items','INSERT') or has_table_privilege('authenticated','public.order_items','UPDATE') or has_table_privilege('authenticated','public.order_items','DELETE') then failures:=array_append(failures,'authenticated cannot mutate order_items directly'); end if;
   if not has_table_privilege('service_role','public.orders','INSERT') or not has_table_privilege('service_role','public.orders','UPDATE') then failures:=array_append(failures,'service_role retains order writes'); end if;
   if has_function_privilege('authenticated','public.is_staff()','EXECUTE') is false then failures:=array_append(failures,'authenticated can execute is_staff'); end if;
+  if has_table_privilege('anon','public.profiles','UPDATE') or has_table_privilege('authenticated','public.profiles','UPDATE') then failures:=array_append(failures,'browser roles cannot UPDATE profiles directly'); end if;
+  if not has_table_privilege('authenticated','public.profiles','SELECT') then failures:=array_append(failures,'authenticated retains profile SELECT'); end if;
+  if not has_table_privilege('service_role','public.profiles','UPDATE') then failures:=array_append(failures,'service_role retains profile UPDATE'); end if;
   if exists(select 1 from pg_policies where schemaname='public' and tablename='orders' and policyname in ('orders_driver_scope_update','orders_staff_update','orders_admin_delete','orders_public_insert')) then failures:=array_append(failures,'broad order mutation policies are removed'); end if;
   if exists(select 1 from pg_policies where schemaname='public' and tablename='orders' and policyname in ('orders_staff_read','orders_driver_scope_read') and roles <> '{authenticated}') then failures:=array_append(failures,'order read policies target authenticated only'); end if;
   if cardinality(failures)>0 then raise exception 'RLS hardening failed: %',array_to_string(failures,';'); end if;
