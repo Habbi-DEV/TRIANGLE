@@ -387,6 +387,178 @@ begin
 end;
 $$;
 
+-- Restore every stock bucket under the same global lock order as checkout:
+-- variant rows first, then parent product rows. Variant stock sync triggers
+-- update the parent product, so this prevents cancel-vs-checkout lock inversion.
+create or replace function public.restore_order_stock(
+  p_order_id bigint,
+  p_note text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  r record;
+  component record;
+  claimed bigint;
+  restore_quantity integer;
+  affected integer;
+  note_text text;
+  locked_id bigint;
+begin
+  update public.orders
+     set stock_restored_at = pg_catalog.now()
+   where id = p_order_id and stock_restored_at is null
+  returning id into claimed;
+
+  if claimed is null then
+    return false;
+  end if;
+
+  -- Pre-lock all variant stock rows in ascending id order before any parent
+  -- product row can be touched by the variant-to-parent stock sync trigger.
+  for r in
+    with stock_rows as (
+      select oi.product_id, oi.variant_id
+        from public.order_items oi
+       where oi.order_id = p_order_id and oi.product_id is not null
+      union all
+      select c.product_id, c.variant_id
+        from public.order_items oi
+        cross join lateral pg_catalog.jsonb_to_recordset(oi.pack_components)
+          as c(product_id bigint, variant_id bigint, quantity integer)
+       where oi.order_id = p_order_id and oi.pack_components is not null
+    )
+    select distinct variant_id, product_id
+      from stock_rows
+     where variant_id is not null
+     order by variant_id, product_id
+  loop
+    select id into locked_id
+      from public.product_variants
+     where id = r.variant_id and product_id = r.product_id
+     for update;
+    if not found then
+      raise exception 'Could not lock product % variant % while restoring order %',
+        r.product_id, r.variant_id, p_order_id;
+    end if;
+  end loop;
+
+  -- Parent product rows follow in one global ascending product-id order.
+  for r in
+    with stock_rows as (
+      select oi.product_id
+        from public.order_items oi
+       where oi.order_id = p_order_id and oi.product_id is not null
+      union all
+      select c.product_id
+        from public.order_items oi
+        cross join lateral pg_catalog.jsonb_to_recordset(oi.pack_components)
+          as c(product_id bigint, variant_id bigint, quantity integer)
+       where oi.order_id = p_order_id and oi.pack_components is not null
+    )
+    select distinct product_id
+      from stock_rows
+     order by product_id
+  loop
+    select id into locked_id
+      from public.products
+     where id = r.product_id
+     for update;
+    if not found then
+      raise exception 'Could not lock product % while restoring order %',
+        r.product_id, p_order_id;
+    end if;
+  end loop;
+
+  note_text := coalesce(p_note, 'Order #' || (1000 + p_order_id) || ' cancelled — stock restored');
+
+  for r in
+    select product_id, variant_id, quantity, pack_components
+      from public.order_items
+     where order_id = p_order_id and product_id is not null
+     order by product_id, coalesce(variant_id, 0), id
+  loop
+    if r.quantity is null or r.quantity <= 0 then
+      raise exception 'Invalid order item quantity while restoring order %', p_order_id;
+    end if;
+
+    if r.variant_id is not null then
+      update public.product_variants
+         set stock = stock + r.quantity
+       where id = r.variant_id and product_id = r.product_id;
+      get diagnostics affected = row_count;
+      if affected <> 1 then
+        raise exception 'Could not restore product % variant % for order %',
+          r.product_id, r.variant_id, p_order_id;
+      end if;
+      insert into public.inventory_logs
+        (product_id, variant_id, change, reason, notes)
+      values (r.product_id, r.variant_id, r.quantity, 'correction', note_text);
+    else
+      update public.products set stock = stock + r.quantity where id = r.product_id;
+      get diagnostics affected = row_count;
+      if affected <> 1 then
+        raise exception 'Could not restore product % for order %', r.product_id, p_order_id;
+      end if;
+      insert into public.inventory_logs
+        (product_id, change, reason, notes)
+      values (r.product_id, r.quantity, 'correction', note_text);
+    end if;
+
+    -- Legacy orders have NULL snapshots: restore only their original SKU.
+    if r.pack_components is not null then
+      for component in
+        select x.product_id, x.variant_id, x.quantity
+          from pg_catalog.jsonb_to_recordset(r.pack_components)
+            as x(product_id bigint, variant_id bigint, quantity integer)
+         order by x.product_id, coalesce(x.variant_id, 0)
+      loop
+        if component.product_id is null or component.quantity is null
+           or component.quantity <= 0 then
+          raise exception 'Invalid stored pack component snapshot on order %', p_order_id;
+        end if;
+        restore_quantity := r.quantity * component.quantity;
+        if restore_quantity <= 0 then
+          raise exception 'Invalid pack restore quantity on order %', p_order_id;
+        end if;
+
+        if component.variant_id is not null then
+          update public.product_variants
+             set stock = stock + restore_quantity
+           where id = component.variant_id and product_id = component.product_id;
+          get diagnostics affected = row_count;
+          if affected <> 1 then
+            raise exception 'Could not restore pack component product % variant %',
+              component.product_id, component.variant_id;
+          end if;
+          insert into public.inventory_logs
+            (product_id, variant_id, change, reason, notes)
+          values (component.product_id, component.variant_id, restore_quantity,
+            'correction', note_text || ' (pack component)');
+        else
+          update public.products
+             set stock = stock + restore_quantity
+           where id = component.product_id;
+          get diagnostics affected = row_count;
+          if affected <> 1 then
+            raise exception 'Could not restore pack component product %', component.product_id;
+          end if;
+          insert into public.inventory_logs
+            (product_id, change, reason, notes)
+          values (component.product_id, restore_quantity, 'correction',
+            note_text || ' (pack component)');
+        end if;
+      end loop;
+    end if;
+  end loop;
+
+  return true;
+end;
+$;
+
 revoke all on function public.create_order_with_items(jsonb,jsonb)
   from public, anon, authenticated;
 grant execute on function public.create_order_with_items(jsonb,jsonb) to service_role;
