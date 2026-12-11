@@ -34,11 +34,13 @@ begin
     failures := array_append(failures, 'service_role must retain is_driver()');
   end if;
 
+  -- Check both global defaults (namespace OID 0) and schema-specific defaults.
   if exists (
     select 1 from pg_default_acl d
-    join pg_namespace n on n.oid=d.defaclnamespace
+    left join pg_namespace n on n.oid=d.defaclnamespace
     cross join lateral aclexplode(d.defaclacl) a
-    where n.nspname='public' and d.defaclobjtype='f'
+    where (d.defaclnamespace=0 or n.nspname='public')
+      and d.defaclobjtype='f'
       and d.defaclrole in (
         (select oid from pg_roles where rolname='postgres'),
         (select oid from pg_roles where rolname='supabase_admin')
@@ -57,7 +59,7 @@ begin
     select 1 from pg_default_acl d
     join pg_namespace n on n.oid=d.defaclnamespace
     cross join lateral aclexplode(d.defaclacl) a
-    where n.nspname='public' and d.defaclobjtype='f'
+    where n.nspname='public' and d.defaclnamespace<>0 and d.defaclobjtype='f'
       and d.defaclrole in (
         (select oid from pg_roles where rolname='postgres'),
         (select oid from pg_roles where rolname='supabase_admin')
