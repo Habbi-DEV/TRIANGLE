@@ -187,3 +187,14 @@ The numbered SQL files are not a safe replay queue, even when their intended sch
 ### Practical migration decision
 
 Do not convert every `migration_v*.sql` file mechanically into `supabase/migrations`. First derive a schema-only baseline from a reviewed production catalog snapshot. Then author new forward-only security migrations from the live state, preserving live data and explicitly testing each change on a disposable PostgreSQL 16 database. Keep historical scripts as archived evidence; do not replay seed, stock-backfill, rollback, or bootstrap scripts. Migration-ledger repair remains a separate, later decision and must record only versions whose execution can be substantiated.
+
+
+## Production catalog snapshot and linter baseline (2026-12-11 18:26 UTC)
+
+Read-only catalog summary on PostgreSQL 17.6: 9 non-system schemas; 18 public application tables, all with RLS enabled and none FORCE RLS; 37 public policies; 7 public enum types; 17 public triggers; 14 public functions, of which 11 are SECURITY DEFINER. Five extensions are installed: pg_stat_statements 1.11, pgcrypto 1.3, plpgsql 1.0, supabase_vault 0.3.1, uuid-ossp 1.1. This summary excludes table contents, auth records, Storage object data, and secret values.
+
+Supabase linter findings: anon can execute SECURITY DEFINER public.is_driver(); authenticated can execute SECURITY DEFINER is_admin(), is_driver(), and is_staff(); guard_delivery_transition() has a mutable search_path; leaked-password protection is disabled in Auth. Four RLS policies have per-row auth/current_setting evaluation (two orders, two profiles). Three tables (audit_logs, pack_items, push_subscriptions) have RLS enabled with no policies and therefore fail closed for browser roles in the current API design. Six foreign keys lack covering indexes: inventory_logs.created_by, order_items.variant_id, orders.created_by, pack_items.product_id, pack_items.variant_id, promotions.link_product_id. Fourteen indexes were reported unused by current statistics; do not remove them based on this alone.
+
+These findings do not by themselves prove exploitability. PR #8 addresses the function execution/search_path issues; PR #9 addresses the proposed RLS model. Leaked-password protection is an Auth setting, not a SQL migration. The four auth RLS expressions and six FK indexes should be handled as a separate measured performance pass. The security CI uses PostgreSQL 16 while production is PostgreSQL 17.6, so it is not an exact-version rehearsal.
+
+No production changes were made during this snapshot or linter pass.
