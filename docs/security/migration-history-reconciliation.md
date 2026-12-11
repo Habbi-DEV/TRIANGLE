@@ -37,7 +37,7 @@ Status describes **live effect evidence**, not historical execution proof.
 |---|---|---|---|
 | v2 | `product_images`, `sauces`, `order_items.sauces` | Both tables and the JSONB snapshot column exist. | **Effects present** |
 | v3 (underscore) | Singleton `settings`, configuration columns and row | `settings` exists and one row with id=1 exists; later migrations removed some original settings columns. | **Effects present; later evolved** |
-| v3 (hyphen) | `sauces.image_url` | `sauces` exists; this column was not included in the narrow catalog projection, so verify separately before calling exact. | **Not fully verified** |
+| v3 (hyphen) | `sauces.image_url` | Column exists in the live catalog. | **Effect present** |
 | v4 | `categories.allows_sauces` | Column is absent; v6 explicitly drops it. | **Superseded; execution sequence ambiguous** |
 | v5 | `supplements`, `product_supplements`, `order_items.supplements` | Both tables and snapshot column exist. | **Effects present** |
 | v6 | `product_sauces`; drop `categories.allows_sauces` | Link table exists; old category column is absent. | **Effects present; seed row count not checked** |
@@ -65,7 +65,7 @@ Status describes **live effect evidence**, not historical execution proof.
 ## Important live catalog observations
 
 1. All 17 inspected application tables exist: audit_logs, categories, inventory_logs, order_items, orders, pack_items, product_images, product_sauces, product_supplements, product_variants, products, profiles, promotions, push_subscriptions, sauces, settings and supplements.
-2. RLS is enabled on all 17 inspected tables. RLS is **not forced** on them; this is recorded as a catalog fact, not automatically a defect.
+2. RLS is enabled on all 17 inspected tables. RLS is **not forced** on them; this is recorded as a catalog fact, not automatically a defect. `push_subscriptions` and `audit_logs` have no client-facing RLS policies in the inspected catalog.
 3. The public Storage bucket `menu-images` exists and is public. Its `file_size_limit` and `allowed_mime_types` are null (no bucket-level restriction was observed in those fields).
 4. The live `is_staff()` definition still includes `delivery_driver`. This is one of the security defects addressed by PR #9; the PR remains unmerged.
 5. The live `guard_delivery_transition()` is SECURITY INVOKER and has no pinned search_path in its current catalog configuration. PR #8 addresses the search_path hardening.
