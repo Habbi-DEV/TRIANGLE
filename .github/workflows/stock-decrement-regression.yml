@@ -171,9 +171,9 @@ jobs:
           set -euo pipefail
           psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -c "INSERT INTO public.products(id,name,is_available,is_pack,stock) VALUES (99,'Last unit',true,false,1)"
           set +e
-          psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -c "SELECT public.create_order_with_items('{\\"order_type\\":\\"takeaway\\",\\"subtotal\\":1,\\"delivery_fee\\":0,\\"total\\":1,\\"access_token\\":\\"concurrent-checkout-a-0001\\",\\"delivery_otp\\":\\"1234\\"}'::jsonb, '[{\\"product_id\\":99,\\"product_name\\":\\"Last unit\\",\\"unit_price\\":1,\\"quantity\\":1,\\"variant_id\\":null}]'::jsonb)" >/tmp/checkout-a.log 2>&1 &
+          psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -c 'SELECT public.create_order_with_items($json${"order_type":"takeaway","subtotal":1,"delivery_fee":0,"total":1,"access_token":"concurrent-checkout-a-0001","delivery_otp":"1234"}$json$::jsonb, $items$[{"product_id":99,"product_name":"Last unit","unit_price":1,"quantity":1,"variant_id":null}]$items$::jsonb)' >/tmp/checkout-a.log 2>&1 &
           checkout_a=$!
-          psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -c "SELECT public.create_order_with_items('{\\"order_type\\":\\"takeaway\\",\\"subtotal\\":1,\\"delivery_fee\\":0,\\"total\\":1,\\"access_token\\":\\"concurrent-checkout-b-0002\\",\\"delivery_otp\\":\\"1235\\"}'::jsonb, '[{\\"product_id\\":99,\\"product_name\\":\\"Last unit\\",\\"unit_price\\":1,\\"quantity\\":1,\\"variant_id\\":null}]'::jsonb)" >/tmp/checkout-b.log 2>&1 &
+          psql -h localhost -U postgres -d triangle_checkout_test -v ON_ERROR_STOP=1 -c 'SELECT public.create_order_with_items($json${"order_type":"takeaway","subtotal":1,"delivery_fee":0,"total":1,"access_token":"concurrent-checkout-b-0002","delivery_otp":"1235"}$json$::jsonb, $items$[{"product_id":99,"product_name":"Last unit","unit_price":1,"quantity":1,"variant_id":null}]$items$::jsonb)' >/tmp/checkout-b.log 2>&1 &
           checkout_b=$!
           wait "$checkout_a"; status_a=$?
           wait "$checkout_b"; status_b=$?
