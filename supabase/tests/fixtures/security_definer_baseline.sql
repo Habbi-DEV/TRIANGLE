@@ -8,6 +8,9 @@ begin
 end $$;
 
 create schema if not exists auth;
+create schema if not exists storage;
+create schema if not exists graphql;
+create schema if not exists graphql_public;
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
 $$;
@@ -27,6 +30,14 @@ alter default privileges for role supabase_admin
 alter default privileges for role postgres in schema public
   grant execute on functions to anon, authenticated, service_role;
 alter default privileges for role supabase_admin in schema public
+  grant execute on functions to anon, authenticated, service_role;
+
+-- Model Supabase's existing explicit API-role defaults in adjacent schemas.
+alter default privileges for role postgres in schema storage
+  grant execute on functions to anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema graphql
+  grant execute on functions to anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema graphql_public
   grant execute on functions to anon, authenticated, service_role;
 
 create function public.current_user_role() returns public.user_role language sql stable security definer set search_path=public as $$ select p.role from public.profiles p where p.id=auth.uid() $$;
