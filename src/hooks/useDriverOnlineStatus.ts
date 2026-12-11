@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import supabase from '../lib/supabase';
+import { api } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 
 /**
- * Reads and flips the driver's own `profiles.is_online` toggle (see
- * migration_v15_driver_online_status.sql). Read/write goes straight through
- * the browser Supabase client — no dedicated API route needed, since the
- * existing "profiles_update_own" RLS policy already lets a user update
- * their own row.
+ * Reads the driver's own online flag with the user's profile SELECT policy.
+ * Writes go through the authenticated server API so browser roles do not
+ * need UPDATE privileges on profiles.
  *
  * api/driver-orders.js's GET ?scope=available checks this same column
  * server-side, so toggling offline here immediately stops new orders from
@@ -43,9 +42,16 @@ export default function useDriverOnlineStatus() {
       setBusy(true);
       const prev = isOnline;
       setIsOnline(next); // optimistic — the header toggle should feel instant
-      const { error } = await supabase.from('profiles').update({ is_online: next }).eq('id', user.id);
-      if (error) setIsOnline(prev); // revert on failure
-      setBusy(false);
+      try {
+        await api('/api/driver-orders', {
+          method: 'PUT',
+          body: JSON.stringify({ action: 'set_online', is_online: next }),
+        });
+      } catch {
+        setIsOnline(prev); // revert on API failure
+      } finally {
+        setBusy(false);
+      }
     },
     [user, isOnline, busy],
   );
