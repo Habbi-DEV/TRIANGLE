@@ -241,4 +241,43 @@ begin
   end if;
 end $acl$;
 
+-- Restore a checkout's exact historical Pack snapshot using the same
+-- variant-before-product lock order, then prove the restore remains idempotent.
+do $restore_lock_order$
+declare
+  v_order_id bigint;
+begin
+  select id into v_order_id
+    from public.orders
+   where access_token = 'checkout-token-00000001';
+  if v_order_id is null then
+    raise exception 'Could not find the Pack checkout to restore';
+  end if;
+
+  if not public.restore_order_stock(v_order_id, 'checkout regression restore') then
+    raise exception 'First stock restore should claim the order';
+  end if;
+
+  if (select stock from public.products where id=2) <> 5 then
+    raise exception 'Pack SKU stock was not restored';
+  end if;
+  if (select stock from public.products where id=3) <> 20 then
+    raise exception 'Pack component/direct product stock was not restored';
+  end if;
+  if (select stock from public.products where id=4) <> 30 then
+    raise exception 'Pack component stock was not restored';
+  end if;
+  if (select stock from public.product_variants where id=55) <> 9 then
+    raise exception 'Pack component variant snapshot was not restored exactly';
+  end if;
+
+  if public.restore_order_stock(v_order_id, 'duplicate restore attempt') then
+    raise exception 'Second stock restore must be idempotent';
+  end if;
+  if (select stock from public.product_variants where id=55) <> 9 then
+    raise exception 'Duplicate restore changed variant stock';
+  end if;
+end
+$restore_lock_order$;
+
 select 'atomic checkout regression tests passed' as result;
