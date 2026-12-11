@@ -88,6 +88,15 @@ This is a **least-privilege weakness**, but it must be described accurately: ord
 
 All 18 tables currently have RLS enabled and not forced. Every inspected table's current client-facing policy set is scoped to the `public` role target (rather than `authenticated`); several write policies depend on helper functions such as `is_staff()` / `is_admin()`. PR #9 moves staff policies to authenticated and removes unnecessary direct order mutation paths. A separate least-privilege grant plan should revoke direct client DML broadly, then grant only the required SELECT privileges and any narrowly justified client operation. Do not blindly revoke SELECT: browser profile lookup and realtime subscriptions need to be preserved, and the menu/API read paths should be tested.
 
+
+### Specific live policy findings
+
+- `orders_public_insert` and `order_items_public_insert` are currently PERMISSIVE policies targeting `public` with `WITH CHECK (true)`. Combined with the current table INSERT grants, this permits direct anonymous/authenticated order-row insertion through PostgREST. PR #6 removes these direct insert paths; PR #9 keeps the server API as the intended checkout path.
+- Public menu tables intentionally have public SELECT policies (`USING (true)`) for categories, products, product images, sauces, supplements, product-sauce/product-supplement links, variants, promotions, settings, and tables.
+- Staff write policies currently target `public` and rely on `is_staff()`. Because the live `is_staff()` currently includes `delivery_driver`, this lets a driver satisfy those policies for menu/catalog/inventory-related writes. PR #9 removes the driver role from `is_staff()` and retargets staff policies to authenticated.
+- `profiles_select_own_or_admin` limits SELECT to the caller's own profile or an admin. `profiles_update_own` permits self-update; the live `prevent_self_role_escalation()` trigger resets a caller's attempted role change unless the caller is admin or service_role. This guard function itself is SECURITY DEFINER with `search_path=public`, so PR #8's function hardening remains relevant.
+- `audit_logs`, `pack_items`, and `push_subscriptions` currently have RLS enabled but no policies. They are not intended for direct client access in the inspected application flow; the API accesses the corresponding data server-side. Keep them closed to clients unless a separately tested feature requires a narrow policy.
+
 ### Application-path cross-check
 
 The inspected server routes use the service-role database client and enforce server authorization for writes:
