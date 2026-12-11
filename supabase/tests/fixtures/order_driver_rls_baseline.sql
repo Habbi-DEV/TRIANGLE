@@ -26,14 +26,37 @@ create table public.order_items (
 );
 create table public.products (id bigint primary key, name text not null);
 
-alter table public.orders enable row level security;
-alter table public.order_items enable row level security;
-alter table public.products enable row level security;
+create table public.categories(id bigint);
+create table public.inventory_logs(id bigint);
+create table public.product_images(id bigint);
+create table public.product_sauces(id bigint);
+create table public.product_supplements(id bigint);
+create table public.product_variants(id bigint);
+create table public.promotions(id bigint);
+create table public.sauces(id bigint);
+create table public.settings(id bigint);
+create table public.supplements(id bigint);
+create table public.tables(id bigint);
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'orders','order_items','products','profiles','categories','inventory_logs',
+    'product_images','product_sauces','product_supplements','product_variants',
+    'promotions','sauces','settings','supplements','tables'
+  ] loop
+    execute format('alter table public.%I enable row level security',t);
+  end loop;
+end $$;
 
 grant usage on schema public to anon, authenticated, service_role;
-grant select, insert, update, delete on public.orders, public.order_items, public.products to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
 
+create function public.is_admin() returns boolean language sql stable security definer set search_path=public as $$
+  select exists(select 1 from public.profiles p where p.id=auth.uid() and p.role='admin')
+$$;
 create function public.is_staff() returns boolean language sql stable security definer set search_path=public as $$
   select exists(select 1 from public.profiles p where p.id=auth.uid() and p.role in ('admin','cashier','kitchen','delivery_driver'))
 $$;
@@ -59,6 +82,22 @@ create policy order_items_public_insert on public.order_items for insert to publ
 create policy order_items_staff_update on public.order_items for update to public using (public.is_staff()) with check (public.is_staff());
 create policy order_items_admin_delete on public.order_items for delete to public using (false);
 create policy products_staff_write on public.products for all to public using (public.is_staff()) with check (public.is_staff());
+
+create policy categories_staff_write on public.categories for all to public using (public.is_staff()) with check (public.is_staff());
+create policy inventory_admin_delete on public.inventory_logs for delete to public using (public.is_admin());
+create policy inventory_staff_insert on public.inventory_logs for insert to public with check (public.is_staff());
+create policy inventory_staff_read on public.inventory_logs for select to public using (public.is_staff());
+create policy product_images_staff_write on public.product_images for all to public using (public.is_staff()) with check (public.is_staff());
+create policy product_sauces_staff_write on public.product_sauces for all to public using (public.is_staff()) with check (public.is_staff());
+create policy product_supplements_staff_write on public.product_supplements for all to public using (public.is_staff()) with check (public.is_staff());
+create policy product_variants_staff_write on public.product_variants for all to public using (public.is_staff()) with check (public.is_staff());
+create policy promotions_staff_write on public.promotions for all to public using (public.is_staff()) with check (public.is_staff());
+create policy sauces_staff_write on public.sauces for all to public using (public.is_staff()) with check (public.is_staff());
+create policy settings_admin_update on public.settings for update to public using (public.is_admin()) with check (public.is_admin());
+create policy supplements_staff_write on public.supplements for all to public using (public.is_staff()) with check (public.is_staff());
+create policy tables_staff_write on public.tables for all to public using (public.is_staff()) with check (public.is_staff());
+create policy profiles_select_own_or_admin on public.profiles for select to public using (auth.uid()=id or public.is_admin());
+create policy profiles_update_own on public.profiles for update to public using (auth.uid()=id) with check (auth.uid()=id);
 
 insert into public.profiles values
  ('00000000-0000-0000-0000-000000000001','admin'),
