@@ -198,3 +198,18 @@ jobs:
           END $$;
           SQL
           echo "Concurrent atomic checkout race test passed"
+
+  application-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check modified API modules
+        run: node --check api/orders.js && node --check api/products.js
+      - name: Build production frontend
+        run: npm run build
