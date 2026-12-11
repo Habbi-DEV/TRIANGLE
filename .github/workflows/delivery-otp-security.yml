@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'api/driver-orders.js'
+      - 'api/orders.js'
       - 'supabase/migrations/20261211260000_delivery_otp_attempt_limits.sql'
       - 'supabase/tests/delivery-otp-security.test.sql'
       - '.github/workflows/delivery-otp-security.yml'
@@ -39,4 +40,4 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d triangle_otp_test -v ON_ERROR_STOP=1 -f supabase/tests/delivery-otp-security.test.sql
       - name: Check driver API syntax
-        run: node --check api/driver-orders.js
+        run: node --check api/driver-orders.js && node --check api/orders.js
