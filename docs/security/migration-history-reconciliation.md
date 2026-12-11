@@ -198,3 +198,26 @@ Supabase linter findings: anon can execute SECURITY DEFINER public.is_driver(); 
 These findings do not by themselves prove exploitability. PR #8 addresses the function execution/search_path issues; PR #9 addresses the proposed RLS model. Leaked-password protection is an Auth setting, not a SQL migration. The four auth RLS expressions and six FK indexes should be handled as a separate measured performance pass. The security CI uses PostgreSQL 16 while production is PostgreSQL 17.6, so it is not an exact-version rehearsal.
 
 No production changes were made during this snapshot or linter pass.
+
+
+## Foreign-key index review against API queries and live statistics (2026-12-11)
+
+The six Supabase advisor FK-index warnings were checked against the current API query patterns, live index definitions, and pg_stat_statements. No index was created.
+
+### What the application actually queries
+
+- inventory_logs: the admin endpoint reads the latest 100 rows ordered by created_at DESC. Existing idx_inventory_logs_product(product_id, created_at DESC) and idx_inventory_logs_variant(variant_id) are present. The current API does not filter inventory_logs by created_by.
+- order_items: the API repeatedly filters by order_id; idx_order_items_order_id is already heavily used (5,818 scans in the observed statistics). The current inspected API does not filter order_items by variant_id.
+- pack_items: both product and order creation flows fetch rows by pack_id; idx_pack_items_pack(pack_id) exists. The observed pg_stat_statements entry shows 119 calls, mean execution ~0.244 ms. No current inspected query filters by product_id or variant_id.
+- orders: the current inspected application flows do not filter orders by created_by. Order list and driver flows filter by status, order_type, driver_id, and created_at; corresponding indexes exist, including status/created_at and partial driver indexes.
+- promotions: link_product_id is used as a stored destination relationship; no current inspected query filters promotions by link_product_id.
+
+### Decision
+
+Do not add the six advisor-suggested FK indexes immediately. The live estimated row counts are very small for the affected tables (inventory_logs 17, order_items 16, orders 12, pack_items 0, promotions 2); statistics estimates may be stale, and pg_stat_database.stats_reset is NULL, so unused-index counters cannot be treated as proof of non-use. The advisor warnings remain valid for FK maintenance (especially SET NULL/RESTRICT checks when referenced rows are deleted), but current query evidence does not justify the write/storage cost of six new indexes at this scale.
+
+Revisit when row counts and delete/update latency grow. At that point, test the candidates on a production-shaped disposable PostgreSQL 17.6 database, compare EXPLAIN (ANALYZE, BUFFERS) for representative parent-delete and application queries, and measure insert/update overhead. Do not remove existing indexes from zero-scan counters alone.
+
+The observed pg_stat_statements data also confirms meaningful use of existing indexes: order_items(order_id) 5,818 scans, orders(created_at DESC) 6,067 scans, and orders(status) 2,537 scans. These counters are environment-wide and cumulative for the available statistics window, not a benchmark or guarantee of future workload.
+
+No production schema or data was changed during this review.
