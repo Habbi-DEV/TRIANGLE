@@ -71,12 +71,16 @@ async function validatePackItems(raw, packId = null) {
 }
 
 async function savePackItems(packId, items) {
-  const { error: delErr } = await supabase.from('pack_items').delete().eq('pack_id', packId);
-  if (delErr) throw delErr;
-  if (!items.length) return;
-  const { error: insErr } = await supabase.from('pack_items')
-    .insert(items.map((i) => ({ pack_id: packId, product_id: i.product_id, quantity: i.quantity, ...(i.variant_id ? { variant_id: i.variant_id } : {}) })));
-  if (insErr) throw insErr;
+  // One database transaction, serialized against checkout's Pack snapshot lock.
+  const { error } = await supabase.rpc('replace_pack_items', {
+    p_pack_id: packId,
+    p_items: items.map((i) => ({
+      product_id: i.product_id,
+      variant_id: i.variant_id ?? null,
+      quantity: i.quantity,
+    })),
+  });
+  if (error) throw error;
 }
 
 async function handleProductVariants(req, res) {
@@ -446,14 +450,18 @@ export default async function handler(req, res) {
         fields.badge = b;
       }
 
+      // Keep the same lock order as checkout: pack_items first, then products.
+      // Do not hold a products row lock while replace_pack_items acquires its
+      // pack_items table lock, or checkout and Pack edits can deadlock.
+      if (rest.is_pack === false) await savePackItems(pid, []);
+      else if (packCheck) await savePackItems(pid, packCheck.items);
+
       let data = null;
       if (Object.keys(fields).length) {
         const { data: updated, error } = await supabase.from('products').update(fields).eq('id', pid).select().single();
         if (error) return internalError(res, error, 'products PUT');
         data = updated;
       }
-      if (rest.is_pack === false) await savePackItems(pid, []);
-      else if (packCheck) await savePackItems(pid, packCheck.items);
       if (Array.isArray(sauce_ids)) await syncProductSauces(pid, sauce_ids);
       if (Array.isArray(supplement_ids)) await syncProductSupplements(pid, supplement_ids);
       await audit(supabase, { actorId: staff.id, action: 'product.update', entity: 'products', entityId: pid, meta: { fields: Object.keys(fields) } });

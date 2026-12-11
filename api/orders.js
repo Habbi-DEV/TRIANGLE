@@ -442,34 +442,39 @@ export default async function handler(req, res) {
       const access_token = _c && _c.randomUUID ? _c.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
       const delivery_otp = String(Math.floor(1000 + Math.random() * 9000));
 
-      const { data: order, error: oErr } = await supabase.from('orders').insert({
-        order_type, status: 'pending',
-        table_number: order_type === 'dine_in' ? tableNum : null,
-        customer_name: order_type === 'delivery' ? cleanText(String(customer_name), 100) : null,
-        customer_phone: order_type === 'delivery' ? String(customer_phone).trim().slice(0, 30) : null,
-        delivery_address: order_type === 'delivery' ? cleanText(String(delivery_address), 300) : null,
-        delivery_lat: lat, delivery_lng: lng,
-        notes: cleanNotes, payment_method: 'cash',
-        subtotal, delivery_fee, total,
-        access_token, delivery_otp,
-      }).select().single();
-      if (oErr) return internalError(res, oErr, 'orders insert');
-
-      const { data: savedItems, error: iErr } = await supabase.from('order_items')
-        .insert(rows.map((r) => ({ ...r, order_id: order.id }))).select();
-      if (iErr) {
-        // The order row is created immediately before its items. If the
-        // stock trigger rejects any line, the multi-row item INSERT (and all
-        // its stock/log changes) rolls back; remove the now-empty order too.
-        const { error: cleanupErr } = await supabase.from('orders')
-          .delete().eq('id', order.id);
-        if (cleanupErr) {
-          console.error(`Failed to clean up order #${order.id} after item insert failure:`, cleanupErr);
-        }
-        if (iErr.code === 'P0001' || /insufficient stock/i.test(iErr.message || '')) {
+      const { data: checkout, error: checkoutErr } = await supabase.rpc('create_order_with_items', {
+        p_order: {
+          order_type,
+          table_number: order_type === 'dine_in' ? tableNum : null,
+          customer_name: order_type === 'delivery' ? cleanText(String(customer_name), 100) : null,
+          customer_phone: order_type === 'delivery' ? String(customer_phone).trim().slice(0, 30) : null,
+          delivery_address: order_type === 'delivery' ? cleanText(String(delivery_address), 300) : null,
+          delivery_lat: lat,
+          delivery_lng: lng,
+          notes: cleanNotes,
+          payment_method: 'cash',
+          subtotal,
+          delivery_fee,
+          total,
+          access_token,
+          delivery_otp,
+        },
+        p_items: rows,
+      });
+      if (checkoutErr) {
+        if (checkoutErr.code === 'P0001' || /insufficient stock/i.test(checkoutErr.message || '')) {
           return res.status(409).json({ error: 'Not enough stock for one or more items. Please refresh your cart.' });
         }
-        return internalError(res, iErr, 'orders items');
+        if (checkoutErr.code === '22023' || checkoutErr.code === '23514') {
+          return res.status(400).json({ error: checkoutErr.message || 'Invalid order details' });
+        }
+        return internalError(res, checkoutErr, 'atomic order checkout');
+      }
+
+      const order = checkout?.order;
+      const savedItems = Array.isArray(checkout?.items) ? checkout.items : [];
+      if (!order || !order.id || savedItems.length !== rows.length) {
+        return internalError(res, new Error('Atomic checkout returned an incomplete result'), 'atomic order checkout');
       }
 
       if (order_type === 'dine_in') {
