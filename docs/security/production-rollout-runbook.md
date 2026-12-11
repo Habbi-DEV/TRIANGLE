@@ -145,7 +145,11 @@ If a workflow fails, stop rollout and use a reviewed forward-fix. Do not restore
 
 Supabase Auth's Leaked Password Protection was reported disabled by Security Advisor. This is not changed by migrations #6–#9. Review and enable it separately in Auth settings after checking its impact on existing password sign-ins.
 
-## 9. Current go/no-go
+## 9. Migration history reconciliation
+
+The detailed read-only file-by-file comparison is in [`migration-history-reconciliation.md`](./migration-history-reconciliation.md). It documents the legacy filename collisions, current ledger mismatch, catalog evidence, unknowns, and the required safe reconciliation sequence. Do not replay legacy SQL or run migration repair/db push based on catalog presence alone.
+
+## 10. Current go/no-go
 
 **NO-GO for production deployment** until all of the following are true:
 
