@@ -339,7 +339,7 @@ export default async function handler(req, res) {
         if (lErr) return internalError(res, lErr, 'orders pack_items');
         const compIds = [...new Set((links || []).map((l) => l.product_id))];
         const { data: comps, error: cErr } = compIds.length
-          ? await supabase.from('products').select('id, name, is_available').in('id', compIds)
+          ? await supabase.from('products').select('id, name, is_available, is_pack').in('id', compIds)
           : { data: [], error: null };
         if (cErr) return internalError(res, cErr, 'orders pack components');
         const compById = Object.fromEntries((comps || []).map((c) => [c.id, c]));
@@ -352,7 +352,7 @@ export default async function handler(req, res) {
         for (const packId of orderedPackIds) {
           const mine = (links || []).filter((l) => l.pack_id === packId);
           if (!mine.length) return res.status(400).json({ error: 'This pack is not available' });
-          if (mine.some((l) => !compById[l.product_id] || !compById[l.product_id].is_available || (l.variant_id && !(sizeById[l.variant_id] && sizeById[l.variant_id].is_available && sizeById[l.variant_id].product_id === l.product_id)))) {
+          if (mine.some((l) => !Number.isInteger(Number(l.quantity)) || Number(l.quantity) <= 0 || !compById[l.product_id] || !compById[l.product_id].is_available || compById[l.product_id].is_pack === true || (l.variant_id && !(sizeById[l.variant_id] && sizeById[l.variant_id].is_available && sizeById[l.variant_id].product_id === l.product_id)))) {
             return res.status(400).json({ error: 'An item of this pack is currently unavailable' });
           }
           // Preserve the exact product/variant composition selected at checkout.
