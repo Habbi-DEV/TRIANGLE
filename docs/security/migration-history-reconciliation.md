@@ -20,6 +20,8 @@ Therefore, the ledger does **not** prove that the other historical SQL files wer
 ## Repository inventory and naming hazards
 
 - Base files: `public/schema.sql`, `public/schema_driver_dashboard.sql`, `public/schema_driver_dashboard_v2.sql`, `public/schema_driver_dashboard_v3.sql`.
+- Important overlap: the current `public/schema.sql` already creates `product_images`, `sauces`, and `order_items.sauces` (the same main objects as v2). Therefore, seeing those objects live cannot tell us whether v2 ran; replaying v2 after this schema may fail because its CREATE TABLE statements are not all guarded with `IF NOT EXISTS`.
+- `public/schema_driver_dashboard_v3.sql` independently defines the delivery_status enum, driver columns, guard trigger, `is_driver()`, and restrictive driver RLS policies. The corresponding live objects exist. This is another base-schema lineage dependency that must be reconciled before ordering the numbered migrations.
 - Legacy numbered files: `public/migration_v2.sql` through `public/migration_v24_*.sql`.
 - There are **two different v3 files**:
   - `public/migration_v3.sql`: creates the singleton `settings` table.
@@ -80,7 +82,7 @@ Status describes **live effect evidence**, not historical execution proof.
 - Exact historical contents of v10 seed data before subsequent admin edits.
 - Full function-body and ACL equivalence for every v20/security-script function.
 - All storage object policies, every table's complete constraints/indexes, and all grants/default ACLs across every schema were not exhaustively reconciled in this pass.
-- The original base schema provenance and the exact sequence among `schema.sql`, driver dashboard v1/v2/v3, and the numbered scripts.
+- The original base schema provenance and the exact sequence among `schema.sql`, driver dashboard v1/v2/v3, and the numbered scripts. The current `schema.sql` overlaps v2; driver dashboard v3 overlaps driver columns/policies/functions that later v13/v14 files modify.
 - Whether any manually applied SQL exists that was never committed to Git.
 
 ## Required safe next steps
