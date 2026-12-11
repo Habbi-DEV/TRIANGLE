@@ -201,7 +201,7 @@ async function handleProductVariants(req, res) {
       if (error.code === '23505') return res.status(409).json({ error: 'A size with this name already exists on this product' });
       return internalError(res, error, 'product-variants PUT');
     }
-    await audit(supabase, { actorId: staff.id, action: 'product_variant.update', entity: 'product_variants', entityId: vid, meta: { fields: Object.keys(fields) } });
+    await audit(supabase, { actorId: staff.id, action: 'product_variant.update', entity: 'product_variants', entityId: vid, meta: { fields: [...Object.keys(fields), ...(targetStock != null ? ['stock'] : [])] } });
     return res.status(200).json(data);
   }
   if (req.method === 'DELETE') {
@@ -409,16 +409,31 @@ export default async function handler(req, res) {
         catId = toId(category_id);
         if (!catId) return res.status(400).json({ error: 'Invalid category_id' });
       }
-      const { data, error } = await supabase.from('products').insert({
+      let { data, error } = await supabase.from('products').insert({
         name: cleanName, description: cleanText(description, 1000) || '',
         price: Number(price), category_id: catId,
         image_url: image_url ? String(image_url).trim().slice(0, 2000) : '',
-        stock: stockN, is_available: is_available !== false,
+        stock: 0, is_available: is_available !== false,
         // Only sent when set, so installs that haven't run migration_v21 keep working.
         ...(badgeN ? { badge: badgeN } : {}),
         ...(isPack ? { is_pack: true } : {}), // needs migration_v22
       }).select().single();
       if (error) return internalError(res, error, 'products POST');
+      if (stockN > 0) {
+        const stockResult = await supabase.rpc('set_inventory_stock', {
+          p_product_id: data.id, p_variant_id: null, p_target_stock: stockN,
+          p_reason: 'initial', p_notes: 'Initial product stock', p_actor_id: staff.id,
+        });
+        if (stockResult.error) {
+          await supabase.from('products').delete().eq('id', data.id);
+          if (stockResult.error.code === 'P0002') return res.status(404).json({ error: stockResult.error.message });
+          if (stockResult.error.code === '22023') return res.status(400).json({ error: stockResult.error.message });
+          return internalError(res, stockResult.error, 'atomic product initial stock');
+        }
+        const refreshed = await supabase.from('products').select('*').eq('id', data.id).single();
+        if (refreshed.error) return internalError(res, refreshed.error, 'products POST stock refresh');
+        data = refreshed.data;
+      }
       if (isPack) await savePackItems(data.id, packCheck.items);
       if (Array.isArray(sauce_ids) && sauce_ids.length) await syncProductSauces(data.id, sauce_ids);
       if (Array.isArray(supplement_ids) && supplement_ids.length) await syncProductSupplements(data.id, supplement_ids);
@@ -453,16 +468,16 @@ export default async function handler(req, res) {
         if (!isValidPrice(fields.price)) return res.status(400).json({ error: 'price must be 0..100000' });
         fields.price = Number(fields.price);
       }
+      let targetStock = null;
       if (fields.stock != null) {
-        const s = Number(fields.stock);
-        if (!Number.isInteger(s) || s < 0 || s > 1000000) return res.status(400).json({ error: 'Invalid stock' });
-        fields.stock = s;
-        // A product with sizes keeps its stock per size: products.stock is the
-        // sum of those (maintained by the database), so a direct edit is
-        // ignored instead of overwriting it with a possibly stale number.
+        targetStock = Number(fields.stock);
+        if (!Number.isInteger(targetStock) || targetStock < 0 || targetStock > 1000000) return res.status(400).json({ error: 'Invalid stock' });
+        delete fields.stock;
+        // A product with sizes keeps its stock as the sum of its variants.
+        // Ignore direct parent-stock edits for those products.
         const { count: sizeCount } = await supabase.from('product_variants')
           .select('id', { count: 'exact', head: true }).eq('product_id', pid);
-        if ((sizeCount ?? 0) > 0) delete fields.stock;
+        if ((sizeCount ?? 0) > 0) targetStock = null;
       }
       if (fields.category_id != null && fields.category_id !== '') {
         const c = toId(fields.category_id);
@@ -493,6 +508,20 @@ export default async function handler(req, res) {
         const { data: updated, error } = await supabase.from('products').update(fields).eq('id', pid).select().single();
         if (error) return internalError(res, error, 'products PUT');
         data = updated;
+      }
+      if (targetStock != null) {
+        const stockResult = await supabase.rpc('set_inventory_stock', {
+          p_product_id: pid, p_variant_id: null, p_target_stock: targetStock,
+          p_reason: 'correction', p_notes: 'Stock edited from the product form', p_actor_id: staff.id,
+        });
+        if (stockResult.error) {
+          if (stockResult.error.code === 'P0002') return res.status(404).json({ error: stockResult.error.message });
+          if (stockResult.error.code === '22023') return res.status(400).json({ error: stockResult.error.message });
+          return internalError(res, stockResult.error, 'atomic product stock update');
+        }
+        const refreshed = await supabase.from('products').select('*').eq('id', pid).single();
+        if (refreshed.error) return internalError(res, refreshed.error, 'products PUT stock refresh');
+        data = refreshed.data;
       }
       if (Array.isArray(sauce_ids)) await syncProductSauces(pid, sauce_ids);
       if (Array.isArray(supplement_ids)) await syncProductSupplements(pid, supplement_ids);
