@@ -29,6 +29,7 @@ declare
   v_items_result jsonb := '[]'::jsonb;
   v_order_type text;
   v_table_number integer;
+  v_variant_available boolean;
 begin
   if p_order is null or pg_catalog.jsonb_typeof(p_order) <> 'object'
      or p_items is null or pg_catalog.jsonb_typeof(p_items) <> 'array'
@@ -40,6 +41,17 @@ begin
   v_order_type := p_order->>'order_type';
   if v_order_type not in ('dine_in','takeaway','delivery') then
     raise exception 'Invalid order type' using errcode = '22023';
+  end if;
+
+  -- Pack definitions are edited infrequently. A short SHARE table lock prevents
+  -- pack_items rows being replaced between demand calculation and snapshotting.
+  if exists (
+    select 1
+      from pg_catalog.jsonb_to_recordset(p_items) as x(product_id bigint)
+      join public.products p on p.id = x.product_id
+     where p.is_pack
+  ) then
+    lock table public.pack_items in share mode;
   end if;
 
   if v_order_type = 'dine_in' then
@@ -149,9 +161,9 @@ begin
     )
     select distinct product_id from raw_demand order by product_id
   loop
-    perform 1 from public.products where id = r.product_id for update;
-    if not found then
-      raise exception 'Unknown stock product %', r.product_id using errcode = 'P0001';
+    select * into v_product from public.products where id = r.product_id for update;
+    if not found or not v_product.is_available then
+      raise exception 'Unknown or unavailable stock product %', r.product_id using errcode = 'P0001';
     end if;
   end loop;
 
@@ -176,11 +188,12 @@ begin
       from raw_demand
      order by variant_id, product_id
   loop
-    perform 1 from public.product_variants
+    select is_available into v_variant_available
+      from public.product_variants
      where id = r.variant_id and product_id = r.product_id
      for update;
-    if not found then
-      raise exception 'Unknown stock variant % for product %',
+    if not found or not coalesce(v_variant_available,false) then
+      raise exception 'Unknown or unavailable stock variant % for product %',
         r.variant_id, r.product_id using errcode = 'P0001';
     end if;
   end loop;
