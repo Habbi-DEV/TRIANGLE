@@ -7,7 +7,7 @@
 
 ## Executive finding
 
-The repository does not currently contain a canonical `supabase/migrations/` chain on `main`. The historical SQL is spread across `public/` and the root-level `supabase-migration-security.sql`, while security PRs #6–#9 each carry a separate migration on their own branch. The remote Supabase migration ledger currently reports only these three entries:
+The repository does not currently contain a canonical `supabase/migrations/` chain on `main`. The historical SQL is spread across `public/` and the root-level `supabase-migration-security.sql`, while security PRs #6–#10 each carry a separate migration on their own branch. The remote Supabase migration ledger currently reports only these three entries:
 
 - `20260829160437_v11_security_add_pending_role`
 - `20260829160458_v11_security_hardening`
@@ -29,7 +29,7 @@ Therefore, the ledger does **not** prove that the other historical SQL files wer
 - There are two distinct v14 files: driver-cancellation history and customer push subscriptions.
 - v22, v23 and v24 each have a separate rollback script. Rollback scripts are not forward migrations and must not be included in forward replay order.
 - v10 filename contains a space: `public/migration_v10_menu_triangle 1.sql`.
-- Security PR migrations #6–#9 are branch-local, not a single ordered migration directory on `main`.
+- Security PR migrations #6–#10 are branch-local, not a single ordered migration directory on `main`.
 
 ## Reconciliation matrix
 
@@ -154,3 +154,10 @@ The live public schema currently has 11 SECURITY DEFINER functions. All 11 show 
 7. Verify backups/PITR and stage API/browser/driver/admin flows before a separately approved production deployment.
 
 **Current decision: NO-GO for production migration deployment.** PRs #6–#9 remain open/draft/unmerged. This reconciliation document is documentation only and makes no database changes.
+
+
+## Additional profile-write hardening (PR #9 branch update, 2026-12-11)
+
+A focused client-code review found that `src/hooks/useDriverOnlineStatus.ts` directly updated `profiles.is_online` through the browser Supabase client. The production ACL inspection also showed table-level UPDATE for anon and authenticated on `public.profiles`. The existing self-update RLS policy and role-escalation trigger do not make arbitrary profile-field updates a safe browser capability.
+
+The follow-up migration `20261211190000_restrict_profile_updates.sql` revokes table UPDATE from PUBLIC/anon/authenticated and explicitly preserves UPDATE for service_role. The hook now sends `action: set_online` to the existing `/api/driver-orders` route; the server updates only the authenticated user's own profile id and validates a boolean. Profile SELECT remains available to authenticated users under the existing own/admin RLS policy. This migration is branch-local and has **not** been applied to production.
