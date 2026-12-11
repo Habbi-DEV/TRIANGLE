@@ -8,6 +8,9 @@ do $roles$ begin
 end $roles$;
 
 create type public.inventory_reason as enum ('sale','correction');
+create type public.order_type as enum ('dine_in','takeaway','delivery');
+create type public.order_status as enum ('pending','confirmed','preparing','ready','out_for_delivery','completed','cancelled');
+create type public.payment_method as enum ('cash','card','mobile');
 create table public.products (
   id bigint primary key,
   name text not null,
@@ -38,8 +41,8 @@ create table public.inventory_logs (
 );
 create table public.orders (
   id bigint generated always as identity primary key,
-  order_type text not null,
-  status text not null default 'pending',
+  order_type public.order_type not null,
+  status public.order_status not null default 'pending',
   table_number integer,
   customer_name text,
   customer_phone text,
@@ -47,7 +50,7 @@ create table public.orders (
   delivery_lat double precision,
   delivery_lng double precision,
   notes text,
-  payment_method text not null default 'cash',
+  payment_method public.payment_method not null default 'cash',
   subtotal numeric(10,2) not null default 0,
   delivery_fee numeric(10,2) not null default 0,
   total numeric(10,2) not null default 0,
