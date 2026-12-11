@@ -1,0 +1,97 @@
+name: Combined security migrations integration
+
+on:
+  push:
+    branches:
+      - "security/restrict-order-and-driver-rls"
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/combined-security-migrations.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  combined-postgres16:
+    name: Apply PR 6-9 migrations sequentially on PostgreSQL 16
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_combined_security
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_combined_security"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout PR 9 and fetch security branches
+        uses: actions/checkout@v4
+        with:
+          ref: security/restrict-order-and-driver-rls
+          fetch-depth: 0
+      - name: Fetch exact source branches
+        run: |
+          git fetch origin security/restrict-public-order-inserts:refs/remotes/origin/security/restrict-public-order-inserts
+          git fetch origin security/revoke-public-truncate:refs/remotes/origin/security/revoke-public-truncate
+          git fetch origin security/harden-definer-functions:refs/remotes/origin/security/harden-definer-functions
+      - name: Prepare production-shaped disposable baseline
+        run: |
+          cat > /tmp/combined-prerequisites.sql <<'SQL'
+          do $$
+          begin
+            if not exists (select 1 from pg_roles where rolname='supabase_admin') then create role supabase_admin nologin; end if;
+          end $$;
+          create type public.user_role as enum ('admin','cashier','kitchen','delivery_driver','pending');
+          create or replace function auth.role() returns text language sql stable as $$
+            select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user)
+          $$;
+          grant execute on function auth.role() to public;
+          create or replace function public.current_user_role() returns public.user_role language sql stable security definer set search_path=public as $$ select null::public.user_role $$;
+          create or replace function public.decrement_product_stock() returns trigger language plpgsql as $$ begin return new; end $$;
+          create or replace function public.handle_new_user() returns trigger language plpgsql as $$ begin return new; end $$;
+          create or replace function public.recalc_order_totals() returns trigger language plpgsql as $$ begin return new; end $$;
+          create or replace function public.restore_order_stock(bigint,text) returns void language sql as $$ select $$;
+          create or replace function public.sync_product_stock_from_variants() returns trigger language plpgsql as $$ begin return new; end $$;
+          create or replace function public.sync_table_occupancy() returns trigger language plpgsql as $$ begin return new; end $$;
+          create or replace function public.guard_delivery_transition() returns trigger language plpgsql as $$ begin return new; end $$;
+          SQL
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -v /tmp:/tmp -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/order_driver_rls_baseline.sql
+            psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f /tmp/combined-prerequisites.sql
+          '
+      - name: Apply migrations in timestamp order
+        run: |
+          git show refs/remotes/origin/security/restrict-public-order-inserts:supabase/migrations/20261209041700_restrict_public_order_inserts.sql > /tmp/20261209041700.sql
+          git show refs/remotes/origin/security/revoke-public-truncate:supabase/migrations/20261211170000_revoke_public_truncate.sql > /tmp/20261211170000.sql
+          git show refs/remotes/origin/security/harden-definer-functions:supabase/migrations/20261211171000_harden_security_definer_functions.sql > /tmp/20261211171000.sql
+          docker run --rm --network host -v /tmp:/tmp -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
+            for migration in /tmp/20261209041700.sql /tmp/20261211170000.sql /tmp/20261211171000.sql /workspace/supabase/migrations/20261211180000_restrict_order_driver_rls.sql; do
+              echo "=== Applying $migration ==="
+              psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f "$migration"
+            done
+          '
+      - name: Run final RLS regression suite
+        run: |
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_security.test.sql
+      - name: Verify combined ACL and function hardening
+        run: |
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:16             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
+          do $$
+          begin
+            if has_table_privilege('anon','public.orders','INSERT') or has_table_privilege('authenticated','public.orders','INSERT') then raise exception 'PR6/PR9 order INSERT privilege remains'; end if;
+            if has_sequence_privilege('anon','public.orders_id_seq','USAGE') or has_sequence_privilege('authenticated','public.order_items_id_seq','USAGE') then raise exception 'PR6/PR9 sequence access remains'; end if;
+            if has_table_privilege('anon','public.orders','TRUNCATE') or has_table_privilege('authenticated','public.orders','TRUNCATE') then raise exception 'PR7 TRUNCATE privilege remains'; end if;
+            if (select proconfig from pg_proc where oid='public.is_admin()'::regprocedure) is distinct from array['search_path=""'] then raise exception 'PR8 is_admin search_path not pinned'; end if;
+            if has_function_privilege('anon','public.is_driver()','EXECUTE') then raise exception 'PR8 anon can execute is_driver'; end if;
+            if not has_function_privilege('authenticated','public.is_driver()','EXECUTE') then raise exception 'PR8 authenticated cannot execute is_driver'; end if;
+          end $$;
+          SQL
