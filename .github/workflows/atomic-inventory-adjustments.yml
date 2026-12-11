@@ -82,7 +82,7 @@ jobs:
             echo "Expected exactly one concurrent role change to succeed"
             exit 1
           fi
-          admin_count=$(psql -h localhost -U postgres -d triangle_inventory_test -Atc "SELECT count(*) FROM public.profiles WHERE role='admin'")
+          admin_count=$(psql -h localhost -U postgres -d triangle_inventory_test -Atc "SELECT count(*) FROM public.profiles WHERE role='admin' AND id IN ('00000000-0000-0000-0000-000000000101','00000000-0000-0000-0000-000000000102')")
           [[ "$admin_count" == "1" ]] || { echo "Concurrent role changes did not leave exactly one admin among the two competing accounts"; exit 1; }
           echo "Concurrent admin demotion race test passed"
       - name: Prove concurrent inventory increments are not lost
