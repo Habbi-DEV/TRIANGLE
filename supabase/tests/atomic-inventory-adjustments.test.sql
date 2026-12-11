@@ -95,6 +95,40 @@ begin
 end
 $inventory$;
 
+-- Absolute product-form edits are serialized and logged as actual changes.
+do $absolute$
+declare
+  result jsonb;
+  before_count integer;
+  actor uuid := '00000000-0000-0000-0000-000000000001';
+begin
+  result := public.set_inventory_stock(1,null,7,'correction','absolute edit',actor);
+  if (result->>'stock')::integer <> 7 or (result->>'change')::integer <> 7 then
+    raise exception 'Absolute product stock edit failed: %', result;
+  end if;
+
+  select count(*) into before_count from public.inventory_logs where product_id=1;
+  result := public.set_inventory_stock(1,null,7,'correction','no-op edit',actor);
+  if (result->>'change')::integer <> 0 or result->'log' <> 'null'::jsonb then
+    raise exception 'Setting stock to its existing value should be a no-op: %', result;
+  end if;
+  if (select count(*) from public.inventory_logs where product_id=1) <> before_count then
+    raise exception 'No-op absolute edit must not create an inventory log';
+  end if;
+
+  result := public.set_inventory_stock(2,21,6,'correction','absolute variant edit',actor);
+  if (result->>'stock')::integer <> 6 or (select stock from public.products where id=2) <> 6 then
+    raise exception 'Absolute variant stock edit or parent sync failed: %', result;
+  end if;
+
+  begin
+    perform public.set_inventory_stock(2,null,4,'correction',null,actor);
+    raise exception 'Absolute parent stock edit must reject products with variants';
+  exception when sqlstate '22023' then null;
+  end;
+end
+$absolute$;
+
 -- A failed log insert must roll back the preceding stock update in the same RPC.
 create function public.test_reject_inventory_log()
 returns trigger language plpgsql as $$
@@ -134,6 +168,15 @@ begin
   end if;
   if not has_function_privilege('service_role','public.adjust_inventory_stock(bigint,bigint,integer,text,text,uuid)','EXECUTE') then
     raise exception 'service_role must execute inventory adjustment RPC';
+  end if;
+  if has_function_privilege('anon','public.set_inventory_stock(bigint,bigint,integer,text,text,uuid)','EXECUTE') then
+    raise exception 'anon must not execute absolute inventory stock RPC';
+  end if;
+  if has_function_privilege('authenticated','public.set_inventory_stock(bigint,bigint,integer,text,text,uuid)','EXECUTE') then
+    raise exception 'authenticated must not execute absolute inventory stock RPC';
+  end if;
+  if not has_function_privilege('service_role','public.set_inventory_stock(bigint,bigint,integer,text,text,uuid)','EXECUTE') then
+    raise exception 'service_role must execute absolute inventory stock RPC';
   end if;
 end
 $acl$;
