@@ -8,6 +8,13 @@ begin
 end $$;
 
 create schema if not exists auth;
+create schema if not exists storage;
+create table storage.buckets (id text primary key, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id bigint generated always as identity primary key, bucket_id text not null, name text not null);
+alter table storage.objects enable row level security;
+insert into storage.buckets(id,public,file_size_limit,allowed_mime_types) values ('menu-images',true,null,null);
+grant usage on schema storage to anon, authenticated, service_role;
+grant select, insert, update, delete on storage.objects to anon, authenticated, service_role;
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
 $$;
@@ -107,6 +114,10 @@ create policy supplements_staff_write on public.supplements for all to public us
 create policy tables_staff_write on public.tables for all to public using (public.is_staff()) with check (public.is_staff());
 create policy profiles_select_own_or_admin on public.profiles for select to public using (auth.uid()=id or public.is_admin());
 create policy profiles_update_own on public.profiles for update to public using (auth.uid()=id) with check (auth.uid()=id);
+create policy menu_images_admin_insert on storage.objects for insert to public with check (bucket_id='menu-images' and public.is_admin());
+create policy menu_images_admin_update on storage.objects for update to public using (bucket_id='menu-images' and public.is_admin());
+create policy menu_images_admin_delete on storage.objects for delete to public using (bucket_id='menu-images' and public.is_admin());
+create policy menu_images_public_read on storage.objects for select to public using (bucket_id='menu-images');
 
 insert into public.profiles values
  ('00000000-0000-0000-0000-000000000001','admin'),
