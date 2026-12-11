@@ -65,12 +65,12 @@ create function public.is_driver() returns boolean language sql stable security 
 $$;
 
 create policy orders_staff_read on public.orders for select to public using (public.is_staff());
-create policy orders_driver_scope_read on public.orders for select to public using (
+create policy orders_driver_scope_read on public.orders as restrictive for select to public using (
   (not public.is_driver()) or
   (order_type='delivery' and ((status='ready' and driver_id is null) or driver_id=auth.uid()))
 );
 create policy orders_staff_update on public.orders for update to public using (public.is_staff()) with check (public.is_staff());
-create policy orders_driver_scope_update on public.orders for update to public using (
+create policy orders_driver_scope_update on public.orders as restrictive for update to public using (
   (not public.is_driver()) or (order_type='delivery' and (driver_id is null or driver_id=auth.uid()))
 ) with check (
   (not public.is_driver()) or (order_type='delivery' and (driver_id is null or driver_id=auth.uid()))
