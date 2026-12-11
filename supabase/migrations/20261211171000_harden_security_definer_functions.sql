@@ -1,6 +1,6 @@
--- Harden SECURITY DEFINER functions in public.
--- Every application object referenced by these functions is schema-qualified.
--- An empty search_path prevents object-shadowing through implicit name lookup.
+-- Harden SECURITY DEFINER functions and the delivery transition trigger in public.
+-- Application object references are schema-qualified. An empty search_path
+-- prevents implicit name lookup from resolving attacker-controlled objects.
 
 begin;
 
@@ -15,6 +15,10 @@ alter function public.recalc_order_totals() set search_path = '';
 alter function public.restore_order_stock(bigint, text) set search_path = '';
 alter function public.sync_product_stock_from_variants() set search_path = '';
 alter function public.sync_table_occupancy() set search_path = '';
+
+-- This trigger function is SECURITY INVOKER, but still pin its path as flagged
+-- by Supabase Security Advisor. It uses only built-ins and NEW/OLD records.
+alter function public.guard_delivery_transition() set search_path = '';
 
 -- is_driver() is an authenticated-user helper, not a public/anonymous RPC.
 revoke execute on function public.is_driver() from public, anon;
