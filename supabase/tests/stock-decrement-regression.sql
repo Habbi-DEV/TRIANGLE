@@ -29,7 +29,7 @@ create table public.order_items (
   quantity integer not null
 );
 
-\ir ../supabase/migrations/20261211220000_reject_overselling_stock.sql
+\ir ../migrations/20261211220000_reject_overselling_stock.sql
 
 create trigger trg_order_items_stock
 after insert on public.order_items
