@@ -6,6 +6,9 @@ on:
       - 'api/inventory.js'
       - 'api/products.js'
       - 'api/orders.js'
+      - 'api/push.js'
+      - 'api/_lib/order-ownership.js'
+      - 'tests/order-ownership.test.js'
       - 'supabase/migrations/20261211270000_atomic_inventory_adjustments.sql'
       - 'supabase/tests/atomic-inventory-adjustments.test.sql'
       - '.github/workflows/atomic-inventory-adjustments.yml'
@@ -70,4 +73,4 @@ jobs:
           [[ "$log_count" == "4" ]] || { echo "Concurrent adjustments did not produce four matching logs"; exit 1; }
           echo "Concurrent product and variant inventory adjustments passed"
       - name: Check modified API modules
-        run: node --check api/inventory.js && node --check api/products.js && node --check api/orders.js
+        run: node --check api/inventory.js && node --check api/products.js && node --check api/orders.js && node --check api/push.js && node --test tests/order-ownership.test.js
