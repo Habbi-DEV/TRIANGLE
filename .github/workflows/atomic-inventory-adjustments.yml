@@ -1,0 +1,44 @@
+name: Atomic inventory adjustment regression
+
+on:
+  pull_request:
+    paths:
+      - 'api/inventory.js'
+      - 'api/products.js'
+      - 'supabase/migrations/20261211270000_atomic_inventory_adjustments.sql'
+      - 'supabase/tests/atomic-inventory-adjustments.test.sql'
+      - '.github/workflows/atomic-inventory-adjustments.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'api/inventory.js'
+      - 'api/products.js'
+      - 'supabase/migrations/20261211270000_atomic_inventory_adjustments.sql'
+      - 'supabase/tests/atomic-inventory-adjustments.test.sql'
+      - '.github/workflows/atomic-inventory-adjustments.yml'
+
+jobs:
+  atomic-inventory-adjustments:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_inventory_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_inventory_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run atomic inventory adjustment tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -f supabase/tests/atomic-inventory-adjustments.test.sql
+      - name: Check modified API modules
+        run: node --check api/inventory.js && node --check api/products.js
