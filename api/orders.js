@@ -452,7 +452,20 @@ export default async function handler(req, res) {
 
       const { data: savedItems, error: iErr } = await supabase.from('order_items')
         .insert(rows.map((r) => ({ ...r, order_id: order.id }))).select();
-      if (iErr) return internalError(res, iErr, 'orders items');
+      if (iErr) {
+        // The order row is created immediately before its items. If the
+        // stock trigger rejects any line, the multi-row item INSERT (and all
+        // its stock/log changes) rolls back; remove the now-empty order too.
+        const { error: cleanupErr } = await supabase.from('orders')
+          .delete().eq('id', order.id);
+        if (cleanupErr) {
+          console.error(`Failed to clean up order #${order.id} after item insert failure:`, cleanupErr);
+        }
+        if (iErr.code === 'P0001' || /insufficient stock/i.test(iErr.message || '')) {
+          return res.status(409).json({ error: 'Not enough stock for one or more items. Please refresh your cart.' });
+        }
+        return internalError(res, iErr, 'orders items');
+      }
 
       if (order_type === 'dine_in') {
         (async () => {
