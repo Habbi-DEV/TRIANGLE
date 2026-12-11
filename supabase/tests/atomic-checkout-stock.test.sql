@@ -158,7 +158,8 @@ begin
       ]'::jsonb
     );
     raise exception 'expected insufficient stock';
-  exception when sqlstate 'P0001' then null;
+  exception when sqlstate 'P0001' then
+    if sqlerrm = 'expected insufficient stock' then raise; end if;
   end;
   if (select count(*) from public.orders) <> before_orders then raise exception 'failed checkout left an order row'; end if;
   if (select count(*) from public.order_items) <> 2 then raise exception 'failed checkout left item rows'; end if;
