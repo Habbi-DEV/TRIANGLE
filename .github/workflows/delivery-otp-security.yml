@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - 'api/driver-orders.js'
+      - 'api/orders.js'
       - 'supabase/migrations/20261211260000_delivery_otp_attempt_limits.sql'
       - 'supabase/tests/delivery-otp-security.test.sql'
       - '.github/workflows/delivery-otp-security.yml'
