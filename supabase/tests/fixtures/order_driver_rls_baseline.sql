@@ -13,7 +13,7 @@ $$;
 grant usage on schema auth to public;
 grant execute on function auth.uid() to public;
 
-create table public.profiles (id uuid primary key, role text not null);
+create table public.profiles (id uuid primary key, role text not null, is_online boolean not null default false);
 create table public.orders (
   id bigint generated always as identity primary key,
   order_type text not null,
