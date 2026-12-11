@@ -1,0 +1,66 @@
+name: Order security regression
+
+on:
+  pull_request:
+    paths:
+      - "api/**"
+      - "src/components/customer/CartSheet.tsx"
+      - "src/pages/admin/RegisterPage.tsx"
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/order-security-regression.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  order-security:
+    name: PostgreSQL order security checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_security_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_security_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify customer and cashier order API contract
+        run: node --test supabase/tests/order_api_contract.test.mjs
+
+      # Use the official PostgreSQL image as a disposable psql client.
+      # This avoids apt repositories on the hosted runner and uses no project secrets.
+      - name: Prepare disposable baseline
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_security_test \
+            -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/order_security_baseline.sql
+
+      - name: Apply order security migration
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_security_test \
+            -v ON_ERROR_STOP=1 -f supabase/migrations/20261209041700_restrict_public_order_inserts.sql
+
+      - name: Run 20 order security regression checks
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_security_test \
+            -v ON_ERROR_STOP=1 -f supabase/tests/orders_security.test.sql
