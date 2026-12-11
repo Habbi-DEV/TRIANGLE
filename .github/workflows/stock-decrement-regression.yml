@@ -34,3 +34,47 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d triangle_test -v ON_ERROR_STOP=1 -f supabase/tests/stock-decrement-regression.sql
+      - name: Prove concurrent buyers cannot oversell the final unit
+        env:
+          PGPASSWORD: postgres
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d triangle_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.products(id, stock) VALUES (4, 1);
+          CREATE FUNCTION public.test_insert_delay() RETURNS trigger
+          LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$;
+          CREATE TRIGGER test_insert_delay
+          BEFORE INSERT ON public.order_items
+          FOR EACH ROW EXECUTE FUNCTION public.test_insert_delay();
+          SQL
+          set +e
+          psql -h localhost -U postgres -d triangle_test -v ON_ERROR_STOP=1 -c "INSERT INTO public.order_items(order_id,product_id,quantity) VALUES (201,4,1)" >/tmp/buyer-a.log 2>&1 &
+          buyer_a=$!
+          psql -h localhost -U postgres -d triangle_test -v ON_ERROR_STOP=1 -c "INSERT INTO public.order_items(order_id,product_id,quantity) VALUES (202,4,1)" >/tmp/buyer-b.log 2>&1 &
+          buyer_b=$!
+          wait "$buyer_a"; status_a=$?
+          wait "$buyer_b"; status_b=$?
+          set -e
+          if ! { [[ "$status_a" -eq 0 && "$status_b" -ne 0 ]] || [[ "$status_a" -ne 0 && "$status_b" -eq 0 ]]; }; then
+            cat /tmp/buyer-a.log /tmp/buyer-b.log
+            echo "Expected exactly one successful buyer and one rejected buyer"
+            exit 1
+          fi
+          psql -h localhost -U postgres -d triangle_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF (SELECT stock FROM public.products WHERE id=4) <> 0 THEN
+              RAISE EXCEPTION 'concurrent final-unit stock must be zero';
+            END IF;
+            IF (SELECT count(*) FROM public.order_items WHERE order_id IN (201,202)) <> 1 THEN
+              RAISE EXCEPTION 'exactly one competing order item must commit';
+            END IF;
+            IF (SELECT count(*) FROM public.inventory_logs WHERE product_id=4 AND change=-1 AND reason='sale') <> 1 THEN
+              RAISE EXCEPTION 'exactly one sale log must be recorded';
+            END IF;
+          END $$;
+          DROP TRIGGER test_insert_delay ON public.order_items;
+          DROP FUNCTION public.test_insert_delay();
+          SQL
+          echo "Concurrent final-unit race test passed"
