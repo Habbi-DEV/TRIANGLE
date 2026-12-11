@@ -14,6 +14,8 @@ on:
       - 'supabase/tests/atomic-staff-role-changes.test.sql'
       - 'supabase/migrations/20261211270000_atomic_inventory_adjustments.sql'
       - 'supabase/tests/atomic-inventory-adjustments.test.sql'
+      - 'supabase/migrations/20261211290000_dine_in_table_lifecycle.sql'
+      - 'supabase/tests/dine-in-table-lifecycle.test.sql'
       - '.github/workflows/atomic-inventory-adjustments.yml'
   push:
     branches: [main]
@@ -29,6 +31,8 @@ on:
       - 'supabase/tests/atomic-staff-role-changes.test.sql'
       - 'supabase/migrations/20261211270000_atomic_inventory_adjustments.sql'
       - 'supabase/tests/atomic-inventory-adjustments.test.sql'
+      - 'supabase/migrations/20261211290000_dine_in_table_lifecycle.sql'
+      - 'supabase/tests/dine-in-table-lifecycle.test.sql'
       - '.github/workflows/atomic-inventory-adjustments.yml'
 
 jobs:
@@ -112,5 +116,9 @@ jobs:
           [[ "$variant_stock" == "2" && "$parent_stock" == "2" ]] || { echo "Concurrent variant adjustments lost an update or parent sync"; exit 1; }
           [[ "$log_count" == "4" ]] || { echo "Concurrent adjustments did not produce four matching logs"; exit 1; }
           echo "Concurrent product and variant inventory adjustments passed"
+      - name: Run dine-in table lifecycle regression tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -f supabase/tests/dine-in-table-lifecycle.test.sql
       - name: Check modified API modules
         run: node --check api/inventory.js && node --check api/products.js && node --check api/orders.js && node --check api/push.js && node --check api/staff.js && node --test tests/order-ownership.test.js
