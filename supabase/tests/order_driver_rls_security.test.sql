@@ -41,15 +41,13 @@ reset role;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
 set role authenticated;
 do $$
-declare ids text; changed integer;
+declare ids text;
 begin
   if public.is_staff() then raise exception 'driver must not be classified as manager staff'; end if;
   select string_agg(id::text,',' order by id) into ids from public.orders;
   if ids <> '1,2' then raise exception 'driver should see only own + available deliveries, saw %',ids; end if;
   if exists(select 1 from public.order_items) then raise exception 'driver must not read order_items directly'; end if;
-  update public.products set name='hacked' where id=1;
-  get diagnostics changed = row_count;
-  if changed <> 0 then raise exception 'driver must not update products'; end if;
+  if has_table_privilege(current_user,'public.products','UPDATE') then raise exception 'driver must not have direct UPDATE privilege on products'; end if;
 end $$;
 reset role;
 
