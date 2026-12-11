@@ -85,12 +85,20 @@ async function savePackItems(packId, items) {
 
 async function handleProductVariants(req, res) {
   if (req.method === 'GET') {
+    const isStaffCall = !!req.headers.authorization;
+    if (isStaffCall && !(await requireManager(req, res))) return;
     const pid = toId(req.query.product_id);
     if (!pid) return res.status(400).json({ error: 'product_id is required' });
     const { data, error } = await supabase.from('product_variants').select('*')
       .eq('product_id', pid).order('sort_order').order('id');
     if (error) return internalError(res, error, 'product-variants GET');
-    return res.status(200).json(data);
+    if (isStaffCall) return res.status(200).json(data || []);
+    return res.status(200).json((data || [])
+      .filter((variant) => variant.is_available)
+      .map((variant) => {
+        const { stock, ...publicVariant } = variant;
+        return { ...publicVariant, in_stock: (stock ?? 0) > 0 };
+      }));
   }
   if (req.method === 'POST') {
     const staff = await requireManager(req, res);
@@ -249,6 +257,7 @@ export default async function handler(req, res) {
       // Public menu: hide unavailable + hidden addons by default is done client-side,
       // but don't leak stock counts to public (FIX H5).
       const isStaffCall = !!req.headers.authorization;
+      if (isStaffCall && !(await requireManager(req, res))) return;
       let q = supabase.from('products').select('*').order('category_id').order('name');
       if (req.query.category_id) {
         const c = toId(req.query.category_id);
