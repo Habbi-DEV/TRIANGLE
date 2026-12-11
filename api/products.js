@@ -450,14 +450,18 @@ export default async function handler(req, res) {
         fields.badge = b;
       }
 
+      // Keep the same lock order as checkout: pack_items first, then products.
+      // Do not hold a products row lock while replace_pack_items acquires its
+      // pack_items table lock, or checkout and Pack edits can deadlock.
+      if (rest.is_pack === false) await savePackItems(pid, []);
+      else if (packCheck) await savePackItems(pid, packCheck.items);
+
       let data = null;
       if (Object.keys(fields).length) {
         const { data: updated, error } = await supabase.from('products').update(fields).eq('id', pid).select().single();
         if (error) return internalError(res, error, 'products PUT');
         data = updated;
       }
-      if (rest.is_pack === false) await savePackItems(pid, []);
-      else if (packCheck) await savePackItems(pid, packCheck.items);
       if (Array.isArray(sauce_ids)) await syncProductSauces(pid, sauce_ids);
       if (Array.isArray(supplement_ids)) await syncProductSupplements(pid, supplement_ids);
       await audit(supabase, { actorId: staff.id, action: 'product.update', entity: 'products', entityId: pid, meta: { fields: Object.keys(fields) } });
