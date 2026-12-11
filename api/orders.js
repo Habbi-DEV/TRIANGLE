@@ -332,30 +332,40 @@ export default async function handler(req, res) {
       // every component must still be on sale. A database that hasn't run
       // migration_v22 has no is_pack column, so none of this runs.
       const packContents = {};
+      const packComponents = {};
       const orderedPackIds = Object.values(byId).filter((p) => p.is_pack === true).map((p) => p.id);
       if (orderedPackIds.length) {
         const { data: links, error: lErr } = await supabase.from('pack_items').select('*').in('pack_id', orderedPackIds);
         if (lErr) return internalError(res, lErr, 'orders pack_items');
         const compIds = [...new Set((links || []).map((l) => l.product_id))];
         const { data: comps, error: cErr } = compIds.length
-          ? await supabase.from('products').select('id, name, is_available').in('id', compIds)
+          ? await supabase.from('products').select('id, name, is_available, is_pack').in('id', compIds)
           : { data: [], error: null };
         if (cErr) return internalError(res, cErr, 'orders pack components');
         const compById = Object.fromEntries((comps || []).map((c) => [c.id, c]));
         const sizeIds = [...new Set((links || []).map((l) => l.variant_id).filter(Boolean))];
         const { data: sizes, error: szErr } = sizeIds.length
-          ? await supabase.from('product_variants').select('id, name, is_available').in('id', sizeIds)
+          ? await supabase.from('product_variants').select('id, name, is_available, product_id').in('id', sizeIds)
           : { data: [], error: null };
         if (szErr) return internalError(res, szErr, 'orders pack sizes');
         const sizeById = Object.fromEntries((sizes || []).map((v) => [v.id, v]));
         for (const packId of orderedPackIds) {
           const mine = (links || []).filter((l) => l.pack_id === packId);
           if (!mine.length) return res.status(400).json({ error: 'This pack is not available' });
-          if (mine.some((l) => !compById[l.product_id] || !compById[l.product_id].is_available || (l.variant_id && !(sizeById[l.variant_id] && sizeById[l.variant_id].is_available)))) {
+          if (mine.some((l) => !Number.isInteger(Number(l.quantity)) || Number(l.quantity) <= 0 || !compById[l.product_id] || !compById[l.product_id].is_available || compById[l.product_id].is_pack === true || (l.variant_id && !(sizeById[l.variant_id] && sizeById[l.variant_id].is_available && sizeById[l.variant_id].product_id === l.product_id)))) {
             return res.status(400).json({ error: 'An item of this pack is currently unavailable' });
           }
-          packContents[packId] = mine
-            .map((l) => `${l.quantity}× ${String(compById[l.product_id].name).slice(0, 80)}${l.variant_id ? ` (${String(sizeById[l.variant_id].name).slice(0, 40)})` : ''}`)
+          // Preserve the exact product/variant composition selected at checkout.
+          // Stock is enforced again by the database trigger under row locks.
+          packComponents[packId] = mine.map((l) => ({
+            product_id: Number(l.product_id),
+            variant_id: l.variant_id == null ? null : Number(l.variant_id),
+            quantity: Number(l.quantity),
+            component_name: String(compById[l.product_id].name).slice(0, 80),
+            variant_name: l.variant_id ? String(sizeById[l.variant_id].name).slice(0, 40) : null,
+          }));
+          packContents[packId] = packComponents[packId]
+            .map((l) => `${l.quantity}× ${l.component_name}${l.variant_name ? ` (${l.variant_name})` : ''}`)
             .join(', ')
             .slice(0, 500);
         }
@@ -414,7 +424,7 @@ export default async function handler(req, res) {
           sauces: chosenSauces, supplements: chosenSupplements,
           variant_id: variant ? variant.id : null,
           variant_name: variant ? String(variant.name).slice(0, 80) : null,
-          ...(isPack ? { pack_contents: packContents[p.id] } : {}),
+          ...(isPack ? { pack_contents: packContents[p.id], pack_components: packComponents[p.id] } : {}),
         });
       }
       const hasCoords = order_type === 'delivery' && Number.isFinite(Number(delivery_lat)) && Number.isFinite(Number(delivery_lng));
