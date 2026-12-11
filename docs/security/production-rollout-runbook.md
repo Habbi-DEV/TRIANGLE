@@ -33,6 +33,32 @@ Confirmed production exposure before remediation:
 
 The production queries used for this audit were read-only. No production SQL or schema change was made.
 
+
+## 1A. Repository and historical migration layout — additional blocker found
+
+A Git tree inspection shows that the default `main` branch has **no** `supabase/migrations/` directory. The existing historical SQL is stored as standalone files under `public/migration_v*.sql` and `supabase-migration-security.sql`, rather than as a complete timestamped Supabase migration chain.
+
+Each security PR branch currently contains only its own new timestamped migration:
+
+- PR #6 branch: only `20261209041700_restrict_public_order_inserts.sql`
+- PR #7 branch: only `20261211170000_revoke_public_truncate.sql`
+- PR #8 branch: only `20261211171000_harden_security_definer_functions.sql`
+- PR #9 branch: only `20261211180000_restrict_order_driver_rls.sql`
+
+The combined CI workflow explicitly fetches the other three branches and applies their SQL files in timestamp order. This is valid for that disposable test, but it does **not** create a deployable migration directory on any current branch. Do not point Supabase CLI at PR #9's branch and assume it contains all four migrations.
+
+Before using `supabase db push`, a separately reviewed integration/reconciliation change must establish one canonical migration history on a single branch. It must account for the legacy scripts, all remote ledger versions, and all schema changes that were applied manually. Do not copy the four files into production or invent baseline entries merely to make the CLI proceed.
+
+Additional comparison of legacy SQL with the live production catalog:
+
+- `public/migration_v11_security.sql` contains the `pending` enum addition, the self-role-escalation trigger/function, the new-user pending role, and function EXECUTE revocations.
+- `public/migration_v12_staff_roles.sql` changes `prevent_self_role_escalation()` to permit `service_role` updates.
+- The live production catalog confirms the `trg_profiles_prevent_role_escalation` trigger exists on `public.profiles`, and the live function body includes the `auth.role() = service_role` bypass described in v12. The live `handle_new_user()` creates `pending` profiles.
+- The remote ledger, however, reports three timestamped records all named as v11 variants; it does not visibly identify a v12 ledger entry. The observed live effects do not prove which exact SQL file/version was applied or when. Preserve this as an unresolved history mismatch rather than fabricating a repair entry.
+- Live function ACLs also confirm `current_user_role()` is executable by postgres/service_role only; `is_admin()` and `is_staff()` are executable by authenticated/service_role; `is_driver()` is currently executable by PUBLIC/anon/authenticated/service_role. The PR8 change specifically addresses the latter exposure.
+
+This section is based on read-only repository/catalog inspection. No production change was made.
+
 ## 2. Preconditions — do not skip
 
 Before any production rollout:
