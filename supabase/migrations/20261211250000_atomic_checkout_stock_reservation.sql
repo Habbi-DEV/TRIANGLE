@@ -26,9 +26,11 @@ begin
   end if;
 
   lock table public.pack_items in row exclusive mode;
-  select id into v_pack_id from public.products where id=p_pack_id for update;
+  select id into v_pack_id from public.products
+   where id=p_pack_id and is_pack is true
+   for update;
   if not found then
-    raise exception 'Pack product not found' using errcode = 'P0001';
+    raise exception 'Pack product not found or is not a Pack' using errcode = 'P0001';
   end if;
 
   for v_item in
@@ -108,16 +110,11 @@ begin
     raise exception 'Invalid order type' using errcode = '22023';
   end if;
 
-  -- Pack definitions are edited infrequently. A short SHARE table lock prevents
-  -- pack_items rows being replaced between demand calculation and snapshotting.
-  if exists (
-    select 1
-      from pg_catalog.jsonb_to_recordset(p_items) as x(product_id bigint)
-      join public.products p on p.id = x.product_id
-     where p.is_pack
-  ) then
-    lock table public.pack_items in share mode;
-  end if;
+  -- Take the composition lock before reading product state. This also covers
+  -- a product being converted into a Pack concurrently with this checkout.
+  -- SHARE locks are compatible across checkouts but block Pack edits until the
+  -- complete stock reservation and immutable snapshot have committed.
+  lock table public.pack_items in share mode;
 
   if v_order_type = 'dine_in' then
     v_table_number := nullif(p_order->>'table_number','')::integer;
