@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   combined-postgres16:
-    name: Apply PR 6-9 migrations sequentially on PostgreSQL 16
+    name: Apply PR 6-9 plus profile-write migration sequentially on PostgreSQL 16
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -76,7 +76,7 @@ jobs:
           git show refs/remotes/origin/security/revoke-public-truncate:supabase/migrations/20261211170000_revoke_public_truncate.sql > /tmp/20261211170000.sql
           git show refs/remotes/origin/security/harden-definer-functions:supabase/migrations/20261211171000_harden_security_definer_functions.sql > /tmp/20261211171000.sql
           docker run --rm --network host -v /tmp:/tmp -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
-            for migration in /tmp/20261209041700.sql /tmp/20261211170000.sql /tmp/20261211171000.sql /workspace/supabase/migrations/20261211180000_restrict_order_driver_rls.sql; do
+            for migration in /tmp/20261209041700.sql /tmp/20261211170000.sql /tmp/20261211171000.sql /workspace/supabase/migrations/20261211180000_restrict_order_driver_rls.sql /workspace/supabase/migrations/20261211190000_restrict_profile_updates.sql; do
               echo "=== Applying $migration ==="
               psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f "$migration"
             done
@@ -95,5 +95,7 @@ jobs:
             if (select proconfig from pg_proc where oid='public.is_admin()'::regprocedure) is distinct from array['search_path=""'] then raise exception 'PR8 is_admin search_path not pinned'; end if;
             if has_function_privilege('anon','public.is_driver()','EXECUTE') then raise exception 'PR8 anon can execute is_driver'; end if;
             if not has_function_privilege('authenticated','public.is_driver()','EXECUTE') then raise exception 'PR8 authenticated cannot execute is_driver'; end if;
+            if has_table_privilege('anon','public.profiles','UPDATE') or has_table_privilege('authenticated','public.profiles','UPDATE') then raise exception 'PR10 browser profile UPDATE remains'; end if;
+            if not has_table_privilege('service_role','public.profiles','UPDATE') then raise exception 'PR10 service_role profile UPDATE missing'; end if;
           end $$;
           SQL
