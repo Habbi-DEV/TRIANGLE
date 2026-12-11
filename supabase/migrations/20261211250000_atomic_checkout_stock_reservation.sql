@@ -13,7 +13,7 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_item record;
   v_pack_id bigint;
@@ -66,7 +66,7 @@ begin
     from pg_catalog.jsonb_to_recordset(p_items)
       as x(product_id bigint, variant_id bigint, quantity integer);
 end;
-$;
+$$;
 
 create or replace function public.create_order_with_items(
   p_order jsonb,
