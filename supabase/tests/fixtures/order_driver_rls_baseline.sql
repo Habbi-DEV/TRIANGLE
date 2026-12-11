@@ -61,7 +61,7 @@ create function public.is_staff() returns boolean language sql stable security d
   select exists(select 1 from public.profiles p where p.id=auth.uid() and p.role in ('admin','cashier','kitchen','delivery_driver'))
 $$;
 create function public.is_driver() returns boolean language sql stable security definer set search_path=public as $$
-  select exists(select 1 from public.profiles p where p.id=auth.uid() and p.role='delivery_driver')
+  select (select p.role from public.profiles p where p.id=auth.uid())='delivery_driver'
 $$;
 
 create policy orders_staff_read on public.orders for select to public using (public.is_staff());
