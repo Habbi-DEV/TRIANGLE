@@ -40,5 +40,40 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -f supabase/tests/atomic-inventory-adjustments.test.sql
+      - name: Prove concurrent inventory increments are not lost
+        env:
+          PGPASSWORD: postgres
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.products(id,stock) VALUES (99,0),(100,0);
+          INSERT INTO public.product_variants(id,product_id,stock) VALUES (100,100,0);
+          SQL
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "SELECT public.adjust_inventory_stock(99,NULL,1,'restock','parallel A',NULL)" >/tmp/inventory-a.log 2>&1 &
+          a=$!
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "SELECT public.adjust_inventory_stock(99,NULL,1,'restock','parallel B',NULL)" >/tmp/inventory-b.log 2>&1 &
+          b=$!
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "SELECT public.adjust_inventory_stock(100,100,1,'restock','parallel variant A',NULL)" >/tmp/inventory-c.log 2>&1 &
+          c=$!
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 -c "SELECT public.adjust_inventory_stock(100,100,1,'restock','parallel variant B',NULL)" >/tmp/inventory-d.log 2>&1 &
+          d=$!
+          wait "$a"; wait "$b"; wait "$c"; wait "$d"
+          psql -h localhost -U postgres -d triangle_inventory_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          BEGIN
+            IF (SELECT stock FROM public.products WHERE id=99) <> 2 THEN
+              RAISE EXCEPTION 'Concurrent product adjustments lost an update';
+            END IF;
+            IF (SELECT stock FROM public.product_variants WHERE id=100) <> 2
+               OR (SELECT stock FROM public.products WHERE id=100) <> 2 THEN
+              RAISE EXCEPTION 'Concurrent variant adjustments lost an update or parent sync';
+            END IF;
+            IF (SELECT count(*) FROM public.inventory_logs WHERE product_id IN (99,100)) <> 4 THEN
+              RAISE EXCEPTION 'Concurrent adjustments did not produce four matching logs';
+            END IF;
+          END $;
+          SQL
+          echo "Concurrent product and variant inventory adjustments passed"
       - name: Check modified API modules
         run: node --check api/inventory.js && node --check api/products.js
