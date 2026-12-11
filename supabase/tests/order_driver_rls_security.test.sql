@@ -38,7 +38,7 @@ begin
   update public.products set name='hacked' where id=1;
   get diagnostics changed = row_count;
   if changed <> 0 then raise exception 'driver must not update products'; end if;
-end $;
+end $$;
 reset role;
 
 -- A normal signed-in customer sees no orders.
