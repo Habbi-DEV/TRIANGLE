@@ -83,7 +83,7 @@ jobs:
             exit 1
           fi
           admin_count=$(psql -h localhost -U postgres -d triangle_inventory_test -Atc "SELECT count(*) FROM public.profiles WHERE role='admin'")
-          [[ "$admin_count" == "1" ]] || { echo "Concurrent role changes removed all administrators"; exit 1; }
+          [[ "$admin_count" == "1" ]] || { echo "Concurrent role changes did not leave exactly one admin among the two competing accounts"; exit 1; }
           echo "Concurrent admin demotion race test passed"
       - name: Prove concurrent inventory increments are not lost
         env:
