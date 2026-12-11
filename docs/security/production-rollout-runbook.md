@@ -4,7 +4,7 @@ Status: **preparation only**. This document does not authorize a production chan
 
 Project: Supabase `fmndrfsmaggkdvhlddlp`  
 Repository: `Habbi-DEV/TRIANGLE`  
-Related draft PRs: #6, #7, #8, #9
+Related draft PRs: #6, #7, #8, #9 (includes the profile-write follow-up)
 
 ## 1. Current production baseline (read-only audit, 2026-12-11)
 
@@ -14,12 +14,13 @@ The remote migration ledger currently lists only:
 - `20260829160458_v11_security_hardening`
 - `20260829160511_v11_security_hardening_fix2`
 
-The four security migrations below are **not** in the remote ledger and have **not** been applied to production:
+The five security migrations below are **not** in the remote ledger and have **not** been applied to production:
 
 1. `20261209041700_restrict_public_order_inserts.sql`
 2. `20261211170000_revoke_public_truncate.sql`
 3. `20261211171000_harden_security_definer_functions.sql`
 4. `20261211180000_restrict_order_driver_rls.sql`
+5. `20261211190000_restrict_profile_updates.sql`
 
 Confirmed production exposure before remediation:
 
@@ -38,12 +39,12 @@ The production queries used for this audit were read-only. No production SQL or 
 
 A Git tree inspection shows that the default `main` branch has **no** `supabase/migrations/` directory. The existing historical SQL is stored as standalone files under `public/migration_v*.sql` and `supabase-migration-security.sql`, rather than as a complete timestamped Supabase migration chain.
 
-Each security PR branch currently contains only its own new timestamped migration:
+Each security PR branch currently contains only its own new timestamped migration (PR #9 now also includes a follow-up profile-write migration):
 
 - PR #6 branch: only `20261209041700_restrict_public_order_inserts.sql`
 - PR #7 branch: only `20261211170000_revoke_public_truncate.sql`
 - PR #8 branch: only `20261211171000_harden_security_definer_functions.sql`
-- PR #9 branch: only `20261211180000_restrict_order_driver_rls.sql`
+- PR #9 branch: `20261211180000_restrict_order_driver_rls.sql` and `20261211190000_restrict_profile_updates.sql`
 
 The combined CI workflow explicitly fetches the other three branches and applies their SQL files in timestamp order. This is valid for that disposable test, but it does **not** create a deployable migration directory on any current branch. Do not point Supabase CLI at PR #9's branch and assume it contains all four migrations.
 
@@ -77,12 +78,13 @@ Before any production rollout:
 
 ## 3. Migration review and order
 
-The intended order is timestamp order: **#6 → #7 → #8 → #9**.
+The intended order is timestamp order: **#6 → #7 → #8 → #9 order/driver RLS → #9 profile-write follow-up**.
 
 - **#6 — restrict public order inserts:** drops broad public INSERT policies, revokes direct INSERT on orders/order_items, and removes client sequence access. It asserts service_role can still insert and use the identity sequences.
 - **#7 — revoke public TRUNCATE:** removes TRUNCATE from PUBLIC/anon/authenticated on existing public tables and from the relevant future-table defaults. TRUNCATE bypasses RLS.
 - **#8 — harden functions:** pins audited SECURITY DEFINER functions to an empty search_path, schema-qualifies auth references, hardens the delivery trigger function, restricts is_driver EXECUTE, and changes future function EXECUTE defaults. The global PUBLIC default EXECUTE change affects future functions created by postgres/supabase_admin across schemas; review any future function that intentionally needs PUBLIC execution.
 - **#9 — order/driver RLS:** makes is_staff manager-only (admin/cashier/kitchen), limits order reads to authenticated managers and drivers in their delivery scope, removes direct browser order mutations, and moves named staff policies to authenticated.
+- **#9 follow-up — profile writes:** revokes direct UPDATE on profiles from PUBLIC/anon/authenticated while retaining service_role UPDATE; driver online/offline changes now use the existing authenticated `/api/driver-orders` route, scoped to the caller's own profile id.
 
 The audited bodies of the functions whose search_path is changed use schema-qualified table/function references; `guard_delivery_transition()` has no table references. The PR8/PR9 helper definition is consistent: delivery_driver is excluded from is_staff.
 
