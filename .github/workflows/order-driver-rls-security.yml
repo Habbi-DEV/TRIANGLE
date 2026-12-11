@@ -51,7 +51,7 @@ jobs:
             psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211190000_restrict_profile_updates.sql
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
             psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211200000_revoke_browser_table_writes.sql
-          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \\
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
             psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211210000_harden_menu_storage.sql
       - name: Run RLS regression assertions
         run: |
