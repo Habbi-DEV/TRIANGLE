@@ -18,6 +18,12 @@ $$;
 create type public.user_role as enum ('admin','cashier','kitchen','delivery_driver','pending');
 create table public.profiles (id uuid primary key, role public.user_role not null);
 
+-- Reproduce PostgreSQL's default PUBLIC EXECUTE grant globally, plus the
+-- explicit Supabase API-role grants configured for this schema.
+alter default privileges for role postgres
+  grant execute on functions to public;
+alter default privileges for role supabase_admin
+  grant execute on functions to public;
 alter default privileges for role postgres in schema public
   grant execute on functions to anon, authenticated, service_role;
 alter default privileges for role supabase_admin in schema public
