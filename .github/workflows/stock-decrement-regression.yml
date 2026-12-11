@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/migrations/20261211220000_reject_overselling_stock.sql'
       - 'supabase/migrations/20261211230000_pack_component_stock_snapshots.sql'
+      - 'supabase/migrations/20261211240000_atomic_cancel_delete_stock_restore.sql'
+      - 'supabase/tests/atomic-cancel-delete-stock.test.sql'
       - 'supabase/tests/pack-component-stock.test.sql'
       - 'supabase/tests/stock-decrement-regression.sql'
       - '.github/workflows/stock-decrement-regression.yml'
@@ -11,7 +13,11 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261211220000_reject_overselling_stock.sql'
+      - 'supabase/migrations/20261211230000_pack_component_stock_snapshots.sql'
+      - 'supabase/migrations/20261211240000_atomic_cancel_delete_stock_restore.sql'
       - 'supabase/tests/stock-decrement-regression.sql'
+      - 'supabase/tests/pack-component-stock.test.sql'
+      - 'supabase/tests/atomic-cancel-delete-stock.test.sql'
       - '.github/workflows/stock-decrement-regression.yml'
 jobs:
   postgres-regression:
@@ -103,3 +109,26 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d triangle_pack_test -v ON_ERROR_STOP=1 -f supabase/tests/pack-component-stock.test.sql
+
+  atomic-cancel-delete-regression:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_cancel_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_cancel_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run atomic cancellation and deletion tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d triangle_cancel_test -v ON_ERROR_STOP=1 -f supabase/tests/atomic-cancel-delete-stock.test.sql
