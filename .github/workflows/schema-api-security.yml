@@ -3,7 +3,7 @@ name: Schema API security regression
 on:
   pull_request:
     paths:
-      - 'api/schema.js'
+      - 'api/settings.js'
       - 'supabase/schema.sql'
       - 'src/pages/admin/SchemaPage.tsx'
       - 'tests/schema-api-security.test.js'

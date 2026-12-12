@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
-import handler from '../api/schema.js';
+import handler from '../api/settings.js';
 
 function response() {
   return {
@@ -41,7 +41,7 @@ test('schema SQL is no longer in the public static directory', () => {
 
 test('schema endpoint rejects unauthenticated reads', async () => {
   const res = response();
-  await handler({ method: 'GET', headers: {} }, res);
+  await handler({ method: 'GET', query: { schema: '1' }, headers: {} }, res);
   assert.equal(res.statusCode, 401);
   assert.deepEqual(res.body, { error: 'Unauthorized' });
   assert.equal(res.headers['Cache-Control'], 'private, no-store');
@@ -49,7 +49,7 @@ test('schema endpoint rejects unauthenticated reads', async () => {
 
 test('schema endpoint rejects non-GET methods', async () => {
   const res = response();
-  await handler({ method: 'POST', headers: {} }, res);
+  await handler({ method: 'POST', query: { schema: '1' }, headers: {} }, res);
   assert.equal(res.statusCode, 405);
   assert.deepEqual(res.body, { error: 'Method not allowed' });
 });
@@ -64,7 +64,7 @@ test('schema endpoint handles CORS preflight without reading schema', async () =
 test('schema endpoint rejects authenticated non-admin users', async () => {
   await withSupabaseRole('delivery_driver', async () => {
     const res = response();
-    await handler({ method: 'GET', headers: { authorization: 'Bearer test-user-token' } }, res);
+    await handler({ method: 'GET', query: { schema: '1' }, headers: { authorization: 'Bearer test-user-token' } }, res);
     assert.equal(res.statusCode, 403);
     assert.deepEqual(res.body, { error: 'Admin access required' });
   });
@@ -73,7 +73,7 @@ test('schema endpoint rejects authenticated non-admin users', async () => {
 test('schema endpoint serves schema only to administrators without caching', async () => {
   await withSupabaseRole('admin', async () => {
     const res = response();
-    await handler({ method: 'GET', headers: { authorization: 'Bearer test-admin-token' } }, res);
+    await handler({ method: 'GET', query: { schema: '1' }, headers: { authorization: 'Bearer test-admin-token' } }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.headers['Content-Type'], 'text/plain; charset=utf-8');
     assert.equal(res.headers['Cache-Control'], 'private, no-store');

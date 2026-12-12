@@ -23,7 +23,7 @@ export default function SchemaPage() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) throw new Error('Administrator session required');
-        const response = await fetch('/api/schema', {
+        const response = await fetch('/api/settings?schema=1', {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
         if (!response.ok) throw new Error('Schema unavailable');

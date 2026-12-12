@@ -4,4 +4,4 @@ These SQL files were historically stored in the public web-assets folder, which 
 
 - They are not part of the Supabase CLI migration directory.
 - Do not apply an archived file to production without reviewing it against the current migration history and obtaining explicit approval.
-- The current schema snapshot used by the admin-only schema viewer is stored at supabase/schema.sql and is served through the authenticated /api/schema endpoint, not as a public static asset.
+- The current schema snapshot used by the admin-only schema viewer is stored at supabase/schema.sql and is served through the authenticated /api/settings?schema=1 endpoint, not as a public static asset.

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import supabase from './_lib/db-client.js';
 import { setCors, requireAdmin } from './_lib/auth.js';
 import { internalError, cleanText, isSafeImageUrl, audit } from './_lib/validate.js';
@@ -23,6 +24,19 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
 
   try {
+    if (req.method === 'GET' && req.query?.schema === '1') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      try {
+        const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        return res.status(200).send(sql);
+      } catch {
+        return res.status(500).json({ error: 'Schema unavailable' });
+      }
+    }
+
     if (req.method === 'GET') {
       let { data, error } = await supabase.from('settings').select(PUBLIC_FIELDS_V24).eq('id', 1).single();
       if (error) {
