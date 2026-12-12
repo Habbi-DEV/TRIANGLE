@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import supabase from './_lib/db-client.js';
-import { setCors, requireManager, requireAdmin, requireStaff } from './_lib/auth.js';
+import { setCors, requireManager, requireAdmin } from './_lib/auth.js';
 import { broadcastDriverEvent, DRIVER_EVENTS } from './_lib/broadcast.js';
 import { sendPushToOrder } from './_lib/push.js';
 import {
@@ -94,10 +94,12 @@ export default async function handler(req, res) {
         const authH = req.headers.authorization;
         let isStaff = false;
         if (authH) {
-          const u = await requireStaff(req, res).catch(() => null);
-          // requireStaff already sent response on failure; guard double-send:
+          // Full order details and customer secrets are manager-only.
+          // Drivers must use /api/driver-orders, which scopes rows to their
+          // assignment and strips delivery_otp/access_token from responses.
+          const u = await requireManager(req, res);
           if (u) isStaff = true;
-          else return; // response already sent (401/403)
+          else return; // requireManager already sent 401/403
         }
         if (!isStaff) {
           // Customer path: must match access_token column if present, else
@@ -234,11 +236,6 @@ export default async function handler(req, res) {
           actorId: null, action: 'order.customer_cancel', entity: 'orders', entityId: orderId,
           meta: { reason, note: cleanNote || undefined },
         }).catch(console.error);
-
-        if (existing.order_type === 'dine_in' && existing.table_number) {
-          supabase.from('tables').update({ status: 'available' }).eq('table_number', existing.table_number)
-            .then(({ error }) => { if (error) console.error('[tables available]', error); });
-        }
 
         sendPushToOrder(existing.id, {
           title: 'TRIANGLE', body: pushBodyFor('cancelled', existing.order_type),
@@ -478,12 +475,6 @@ export default async function handler(req, res) {
         return internalError(res, new Error('Atomic checkout returned an incomplete result'), 'atomic order checkout');
       }
 
-      if (order_type === 'dine_in') {
-        (async () => {
-          const { error } = await supabase.from('tables').update({ status: 'occupied' }).eq('table_number', tableNum);
-          if (error) console.error('[tables occupied]', error);
-        })().catch(console.error);
-      }
       // Never expose delivery_otp to the customer browser; only access_token for tracking + push.
       const { delivery_otp: _otp, ...safeOrder } = order;
       return res.status(201).json({ ...safeOrder, items: savedItems, order_token: access_token });
@@ -545,13 +536,6 @@ export default async function handler(req, res) {
         else if (status === 'cancelled' && existing.status === 'ready' && !existing.driver_id) {
           broadcastDriverEvent(DRIVER_EVENTS.REMOVED, existing.id).catch(console.error);
         }
-      }
-
-      if (['completed', 'cancelled'].includes(status) && existing.table_number && existing.order_type === 'dine_in') {
-        (async () => {
-          const { error } = await supabase.from('tables').update({ status: 'available' }).eq('table_number', existing.table_number);
-          if (error) console.error('[tables available]', error);
-        })().catch(console.error);
       }
 
       sendPushToOrder(existing.id, {
