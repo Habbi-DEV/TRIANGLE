@@ -15,7 +15,7 @@ on:
       - 'supabase/migrations/20261211270000_atomic_inventory_adjustments.sql'
       - 'supabase/tests/atomic-inventory-adjustments.test.sql'
       - 'supabase/migrations/20261211290000_dine_in_table_lifecycle.sql'
-      - 'supabase/migrations/20261211300000_harden_table_occupancy_trigger.sql'
+      - 'supabase/migrations/20261212010000_harden_table_occupancy_trigger.sql'
       - 'supabase/tests/dine-in-table-lifecycle.test.sql'
       - '.github/workflows/atomic-inventory-adjustments.yml'
   push:
@@ -33,7 +33,7 @@ on:
       - 'supabase/migrations/20261211270000_atomic_inventory_adjustments.sql'
       - 'supabase/tests/atomic-inventory-adjustments.test.sql'
       - 'supabase/migrations/20261211290000_dine_in_table_lifecycle.sql'
-      - 'supabase/migrations/20261211300000_harden_table_occupancy_trigger.sql'
+      - 'supabase/migrations/20261212010000_harden_table_occupancy_trigger.sql'
       - 'supabase/tests/dine-in-table-lifecycle.test.sql'
       - '.github/workflows/atomic-inventory-adjustments.yml'
 
