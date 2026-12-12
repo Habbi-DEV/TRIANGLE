@@ -1,13 +1,12 @@
 import { useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './lib/i18n';
-import ProtectedRoute from './components/ProtectedRoute';
-import RoleGuard from './components/RoleGuard';
+const ProtectedRoute = lazy(() => import('./components/ProtectedRoute'));
+const RoleGuard = lazy(() => import('./components/RoleGuard'));
 import { ToastProvider } from './components/ui/ToastProvider';
 import MenuPage from './pages/MenuPage';
-import LoginPage from './pages/LoginPage';
+const LoginPage = lazy(() => import('./pages/LoginPage'));
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
 const DashboardPage = lazy(() => import('./pages/admin/DashboardPage'));
 const RegisterPage = lazy(() => import('./pages/admin/RegisterPage'));
@@ -25,6 +24,7 @@ const DriverHistoryPage = lazy(() => import('./pages/driver/DriverHistoryPage'))
 import { loadSettings } from './lib/settings';
 import UpdatePrompt from './components/UpdatePrompt';
 import BrandApplier from './components/BrandApplier';
+const StaffAuthLayout = lazy(() => import('./components/StaffAuthLayout'));
 
 export default function App() {
   // Loaded once at the root so money() (used on both the public e-menu and
@@ -42,14 +42,14 @@ export default function App() {
     <ThemeProvider>
     <LanguageProvider>
     <ToastProvider>
-    <AuthProvider>
       <UpdatePrompt />
       <BrandApplier />
       <BrowserRouter>
         <Suspense fallback={<div className="p-6 text-center">Chargement…</div>}>
         <Routes>
-          {/* Customer-facing, mobile-first e-menu */}
+          {/* Customer-facing e-menu stays outside the staff auth bundle. */}
           <Route path="/" element={<MenuPage />} />
+          <Route element={<StaffAuthLayout />}>
           <Route path="/login" element={<LoginPage />} />
 
           {/* Staff dashboard — one shell (/admin), nav + routes filtered by role.
@@ -87,11 +87,11 @@ export default function App() {
             <Route path="history" element={<DriverHistoryPage />} />
           </Route>
 
+          </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
       </BrowserRouter>
-    </AuthProvider>
     </ToastProvider>
     </LanguageProvider>
     </ThemeProvider>
