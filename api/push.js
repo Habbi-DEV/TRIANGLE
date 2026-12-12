@@ -2,6 +2,7 @@ import supabase from './_lib/db-client.js';
 import { setCors } from './_lib/auth.js';
 import { internalError, toId, rateLimit } from './_lib/validate.js';
 import { hasOrderOwnership } from './_lib/order-ownership.js';
+import { isAllowedPushEndpoint } from './_lib/push-endpoint.js';
 
 // GET public (VAPID key only). POST hardened (FIX C3).
 export default async function handler(req, res) {
@@ -30,7 +31,7 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'order_id and a valid push subscription are required' });
       }
       // Strict format/length (FIX: flood + junk)
-      if (!/^https:\/\/.{5,500}$/.test(endpoint) || endpoint.length > 500) {
+      if (!isAllowedPushEndpoint(endpoint)) {
         return res.status(400).json({ error: 'Invalid subscription endpoint' });
       }
       if (!/^[A-Za-z0-9\-_]{20,200}$/.test(p256dh) || p256dh.length > 200) {
