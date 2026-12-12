@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Bell, Heart, Search, ShoppingBag, ShoppingBasket, UtensilsCrossed, X, type LucideIcon } from 'lucide-react';
@@ -9,12 +9,12 @@ import { useSettings } from '../lib/settings';
 import { useCartStore, selectCount, selectSubtotal } from '../stores/cartStore';
 import { useFavoritesStore } from '../stores/favoritesStore';
 import ProductCard from '../components/customer/ProductCard';
-import ProductSheet from '../components/customer/ProductSheet';
+const ProductSheet = lazy(() => import('../components/customer/ProductSheet'));
 import TrustStrip from '../components/customer/TrustStrip';
 import FreeDeliveryBar from '../components/customer/FreeDeliveryBar';
 import { sellableVariants } from '../lib/variants';
-import CartSheet from '../components/customer/CartSheet';
-import OrderTracker from '../components/customer/OrderTracker';
+const CartSheet = lazy(() => import('../components/customer/CartSheet'));
+const OrderTracker = lazy(() => import('../components/customer/OrderTracker'));
 import Skeleton from '../components/ui/Skeleton';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageSwitch from '../components/LanguageSwitch';
@@ -23,7 +23,7 @@ import InstallBanner from '../components/InstallBanner';
 import SoundAlertBanner from '../components/shared/SoundAlertBanner';
 import { playStatusChime, startAlarm, stopAlarm, unlockChime, isChimeUnlocked } from '../lib/chime';
 import { ORDER_STATUS_HINT, ORDER_STATUS_LABEL } from '../lib/orderStatus';
-import { fetchCustomerOrder, saveOrderToken } from '../lib/api';
+import { fetchCustomerOrder, saveOrderToken } from '../lib/customerApi';
 import { useLang } from '../lib/i18n';
 
 // Persists the last placed order's id across a page reload/close, purely
@@ -619,8 +619,8 @@ export default function MenuPage() {
         </div>
       </nav>
 
-      <ProductSheet key={detail?.id ?? 'none'} product={detail} onClose={() => setDetail(null)} onAdd={(p, q, sauces, supplements, variant) => add(p, q, sauces, supplements, variant)} />
-      <CartSheet
+      {detail && <ProductSheet key={detail.id} product={detail} onClose={() => setDetail(null)} onAdd={(p, q, sauces, supplements, variant) => add(p, q, sauces, supplements, variant)} />}
+      {cartOpen && <CartSheet
         open={cartOpen}
         onClose={() => setCartOpen(false)}
         onPlaced={(o) => {
@@ -647,7 +647,7 @@ export default function MenuPage() {
           setTrackerOpen(false);
           localStorage.removeItem(LAST_ORDER_KEY);
         }}
-      />
+      />}
       {order && trackerOpen && (
         <OrderTracker
           order={order}
