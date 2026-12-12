@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 
 /**
  * Reads and flips the driver's own `profiles.is_online` toggle (see
- * migration_v15_driver_online_status.sql). Read/write goes straight through
+ * docs/sql-archive/migration_v15_driver_online_status.sql). Read/write goes straight through
  * the browser Supabase client — no dedicated API route needed, since the
  * existing "profiles_update_own" RLS policy already lets a user update
  * their own row.

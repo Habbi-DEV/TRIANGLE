@@ -1,0 +1,40 @@
+name: Schema API security regression
+
+on:
+  pull_request:
+    paths:
+      - 'api/schema.js'
+      - 'supabase/schema.sql'
+      - 'src/pages/admin/SchemaPage.tsx'
+      - 'tests/schema-api-security.test.js'
+      - 'docs/sql-archive/**'
+      - 'public/**'
+      - '.github/workflows/schema-api-security.yml'
+  push:
+    branches: [security/remove-public-sql]
+
+permissions:
+  contents: read
+
+jobs:
+  schema-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Test admin-only schema endpoint
+        run: node --test tests/schema-api-security.test.js
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.invalid
+      - name: Build frontend and verify no public SQL assets
+        run: |
+          npm run build
+          test -z "$(find dist -type f -iname '*.sql' -print -quit)"
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.invalid

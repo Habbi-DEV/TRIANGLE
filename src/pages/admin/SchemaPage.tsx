@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Copy, Database, Download, Radio, ShieldCheck, Table2, Workflow } from 'lucide-react';
 import Spinner from '../../components/ui/Spinner';
+import supabase from '../../lib/supabase';
 import { useLang } from '../../lib/i18n';
 
 const FACTS = [
@@ -17,11 +18,33 @@ export default function SchemaPage() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    fetch('/schema.sql')
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error('not found'))))
-      .then(setSql)
-      .catch(() => setSql('-- schema.sql could not be loaded.'));
+    let active = true;
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) throw new Error('Administrator session required');
+        const response = await fetch('/api/schema', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (!response.ok) throw new Error('Schema unavailable');
+        const content = await response.text();
+        if (active) setSql(content);
+      } catch {
+        if (active) setSql('-- Schema unavailable. Sign in with an administrator account and try again.');
+      }
+    })();
+    return () => { active = false; };
   }, []);
+
+  const download = () => {
+    if (!sql) return;
+    const url = URL.createObjectURL(new Blob([sql], { type: 'text/plain;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'schema.sql';
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const copy = async () => {
     if (!sql) return;
@@ -41,9 +64,9 @@ export default function SchemaPage() {
           <button onClick={copy} className="flex items-center gap-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-4 py-2 text-sm font-bold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50">
             <Copy size={14} /> {copied ? t('schema.copied') : t('schema.copy_sql')}
           </button>
-          <a href="/schema.sql" download="schema.sql" className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-orange-500/30 hover:bg-brand-600">
+          <button onClick={download} disabled={!sql} className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-orange-500/30 hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50">
             <Download size={14} /> schema.sql
-          </a>
+          </button>
         </div>
       </div>
 
