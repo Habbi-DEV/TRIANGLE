@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -8,20 +8,20 @@ import RoleGuard from './components/RoleGuard';
 import { ToastProvider } from './components/ui/ToastProvider';
 import MenuPage from './pages/MenuPage';
 import LoginPage from './pages/LoginPage';
-import AdminLayout from './pages/admin/AdminLayout';
-import DashboardPage from './pages/admin/DashboardPage';
-import RegisterPage from './pages/admin/RegisterPage';
-import OrdersPage from './pages/admin/OrdersPage';
-import MenuManagePage from './pages/admin/MenuManagePage';
-import TablesPage from './pages/admin/TablesPage';
-import InventoryPage from './pages/admin/InventoryPage';
-import SchemaPage from './pages/admin/SchemaPage';
-import SettingsPage from './pages/admin/SettingsPage';
-import StaffPage from './pages/admin/StaffPage';
-import DriverLayout from './pages/driver/DriverLayout';
-import DriverActivePage from './pages/driver/DriverActivePage';
-import DriverAvailablePage from './pages/driver/DriverAvailablePage';
-import DriverHistoryPage from './pages/driver/DriverHistoryPage';
+const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
+const DashboardPage = lazy(() => import('./pages/admin/DashboardPage'));
+const RegisterPage = lazy(() => import('./pages/admin/RegisterPage'));
+const OrdersPage = lazy(() => import('./pages/admin/OrdersPage'));
+const MenuManagePage = lazy(() => import('./pages/admin/MenuManagePage'));
+const TablesPage = lazy(() => import('./pages/admin/TablesPage'));
+const InventoryPage = lazy(() => import('./pages/admin/InventoryPage'));
+const SchemaPage = lazy(() => import('./pages/admin/SchemaPage'));
+const SettingsPage = lazy(() => import('./pages/admin/SettingsPage'));
+const StaffPage = lazy(() => import('./pages/admin/StaffPage'));
+const DriverLayout = lazy(() => import('./pages/driver/DriverLayout'));
+const DriverActivePage = lazy(() => import('./pages/driver/DriverActivePage'));
+const DriverAvailablePage = lazy(() => import('./pages/driver/DriverAvailablePage'));
+const DriverHistoryPage = lazy(() => import('./pages/driver/DriverHistoryPage'));
 import { loadSettings } from './lib/settings';
 import UpdatePrompt from './components/UpdatePrompt';
 import BrandApplier from './components/BrandApplier';
@@ -46,6 +46,7 @@ export default function App() {
       <UpdatePrompt />
       <BrandApplier />
       <BrowserRouter>
+        <Suspense fallback={<div className="p-6 text-center">Chargement…</div>}>
         <Routes>
           {/* Customer-facing, mobile-first e-menu */}
           <Route path="/" element={<MenuPage />} />
@@ -88,6 +89,7 @@ export default function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </AuthProvider>
     </ToastProvider>
