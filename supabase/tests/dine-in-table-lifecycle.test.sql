@@ -8,6 +8,14 @@ begin
 end
 $roles$;
 
+do $roles$
+begin
+  if not exists (select 1 from pg_catalog.pg_roles where rolname='anon') then create role anon; end if;
+  if not exists (select 1 from pg_catalog.pg_roles where rolname='authenticated') then create role authenticated; end if;
+  if not exists (select 1 from pg_catalog.pg_roles where rolname='service_role') then create role service_role; end if;
+end
+$roles$;
+
 create type public.order_type as enum ('dine_in','takeaway','delivery');
 create type public.order_status as enum ('pending','confirmed','preparing','ready','out_for_delivery','completed','cancelled');
 create type public.table_status as enum ('available','occupied','reserved','cleaning');
@@ -25,6 +33,9 @@ create table public.orders (
 );
 
 \ir ../migrations/20261211290000_dine_in_table_lifecycle.sql
+\ir ../migrations/20261212010000_harden_table_occupancy_trigger.sql
+
+CREATE TRIGGER trg_orders_occupancy AFTER INSERT OR UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION public.sync_table_occupancy();
 \ir ../migrations/20261211300000_harden_table_occupancy_trigger.sql
 
 CREATE TRIGGER trg_orders_occupancy AFTER INSERT OR UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION public.sync_table_occupancy();
@@ -118,6 +129,31 @@ $assert_deleted$;
 
 -- The legacy SECURITY DEFINER trigger must have a pinned empty search_path
 -- and no direct browser-role EXECUTE grant.
+do $function_security$
+declare
+  v_definer boolean;
+  v_config text;
+begin
+  select prosecdef, coalesce(array_to_string(proconfig, ','), '')
+    into v_definer, v_config
+    from pg_proc
+   where oid='public.sync_table_occupancy()'::regprocedure;
+  if not v_definer then
+    raise exception 'sync_table_occupancy must remain SECURITY DEFINER for its trigger writes';
+  end if;
+  if v_config not like '%search_path=""%' then
+    raise exception 'sync_table_occupancy must pin an empty search_path; got %', v_config;
+  end if;
+  if has_function_privilege('anon','public.sync_table_occupancy()','EXECUTE')
+     or has_function_privilege('authenticated','public.sync_table_occupancy()','EXECUTE') then
+    raise exception 'Browser roles must not execute sync_table_occupancy directly';
+  end if;
+  if not has_function_privilege('service_role','public.sync_table_occupancy()','EXECUTE') then
+    raise exception 'service_role trigger-function grant unexpectedly missing';
+  end if;
+end
+$function_security$;
+
 do $function_security$
 declare
   v_definer boolean;
