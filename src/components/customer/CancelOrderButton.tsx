@@ -3,7 +3,7 @@ import { Ban } from 'lucide-react';
 import type { Order } from '../../lib/types';
 import { useLang } from '../../lib/i18n';
 import { useToast } from '../ui/ToastProvider';
-import { cancelCustomerOrder } from '../../lib/api';
+import { cancelCustomerOrder } from '../../lib/customerApi';
 import {
   canCancelOrder,
   msUntilCancelDeadline,
