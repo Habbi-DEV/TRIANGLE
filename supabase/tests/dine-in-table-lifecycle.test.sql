@@ -27,10 +27,6 @@ create table public.orders (
 \ir ../migrations/20261211290000_dine_in_table_lifecycle.sql
 \ir ../migrations/20261212010000_harden_table_occupancy_trigger.sql
 
-create trigger trg_orders_occupancy
-after insert or update on public.orders
-for each row execute function public.sync_table_occupancy();
-
 insert into public.tables(table_number,status) values (1,'available'),(2,'reserved'),(3,'available');
 
 -- A successful dine-in order occupies its table at transaction commit.
@@ -117,31 +113,22 @@ begin
 end
 $assert_deleted$;
 
--- The legacy SECURITY DEFINER trigger must pin an empty search_path and
--- deny direct execution to browser roles.
-do $function_security$
-declare
-  v_definer boolean;
-  v_config text;
+-- The obsolete immediate occupancy trigger/function must be removed;
+-- the deferred lifecycle trigger owns occupancy transitions exclusively.
+do $legacy_trigger_removed$
 begin
-  select prosecdef, coalesce(array_to_string(proconfig, ','), '')
-    into v_definer, v_config
-    from pg_proc
-   where oid='public.sync_table_occupancy()'::regprocedure;
-  if not v_definer then
-    raise exception 'sync_table_occupancy must remain SECURITY DEFINER';
+  if exists (
+    select 1 from pg_trigger
+     where tgrelid='public.orders'::regclass
+       and tgname='trg_orders_occupancy'
+       and not tgisinternal
+  ) then
+    raise exception 'Legacy immediate table occupancy trigger still exists';
   end if;
-  if v_config not like '%search_path=""%' then
-    raise exception 'sync_table_occupancy must pin an empty search_path; got %', v_config;
-  end if;
-  if has_function_privilege('anon','public.sync_table_occupancy()','EXECUTE')
-     or has_function_privilege('authenticated','public.sync_table_occupancy()','EXECUTE') then
-    raise exception 'Browser roles must not execute sync_table_occupancy directly';
-  end if;
-  if not has_function_privilege('service_role','public.sync_table_occupancy()','EXECUTE') then
-    raise exception 'service_role trigger-function grant unexpectedly missing';
+  if to_regprocedure('public.sync_table_occupancy()') is not null then
+    raise exception 'Legacy SECURITY DEFINER occupancy function still exists';
   end if;
 end
-$function_security$;
+$legacy_trigger_removed$;
 
 select 'dine-in table lifecycle regression tests passed' as result;
