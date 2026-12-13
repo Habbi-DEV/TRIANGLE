@@ -1,9 +1,9 @@
 import supabase from './_lib/db-client.js';
-import {
-  protectApi,setCors, requireManager, requireAdmin, requireStaff } from './_lib/auth.js';
+import { setCors, requireManager, requireAdmin, requireStaff } from './_lib/auth.js';
 import { broadcastDriverEvent, DRIVER_EVENTS } from './_lib/broadcast.js';
 import { sendPushToOrder } from './_lib/push.js';
 import {
+  protectApi,
   internalError, toId, cleanText, isValidPhone, ORDER_TRANSITIONS, rateLimit, audit,
 } from './_lib/validate.js';
 
