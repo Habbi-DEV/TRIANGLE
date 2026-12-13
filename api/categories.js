@@ -1,7 +1,6 @@
 import supabase from './_lib/db-client.js';
-import {
-  protectApi,setCors, requireManager } from './_lib/auth.js';
-import { internalError, toId, cleanText, isSafeImageUrl, isValidPrice, audit } from './_lib/validate.js';
+import { setCors, requireManager } from './_lib/auth.js';
+import { protectApi, internalError, toId, cleanText, isSafeImageUrl, isValidPrice, audit } from './_lib/validate.js';
 
 const TABLES = { category: 'categories', promotion: 'promotions' };
 const tableFor = (type) => TABLES[type] || TABLES.category;
