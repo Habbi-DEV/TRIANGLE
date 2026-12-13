@@ -244,7 +244,8 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       // Public menu: hide unavailable + hidden addons by default is done client-side,
       // but don't leak stock counts to public (FIX H5).
-      const isStaffCall = !!req.headers.authorization;
+      const isStaffCall = req.query.public !== '1' && !!req.headers.authorization;
+      if (isStaffCall && !(await requireManager(req, res))) return;
       let q = supabase.from('products').select('*').order('category_id').order('name');
       if (req.query.category_id) {
         const c = toId(req.query.category_id);
