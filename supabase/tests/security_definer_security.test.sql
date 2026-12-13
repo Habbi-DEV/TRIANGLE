@@ -133,7 +133,8 @@ do $$
 begin
   if public.current_user_role() <> 'delivery_driver' then raise exception 'current_user_role driver lookup failed'; end if;
   if public.is_admin() then raise exception 'is_admin must be false for driver'; end if;
-  if not public.is_staff() then raise exception 'is_staff failed for driver'; end if;
+  -- Delivery drivers are deliberately excluded from the manager/staff policy helper.
+  if public.is_staff() then raise exception 'is_staff must be false for driver'; end if;
   if not public.is_driver() then raise exception 'is_driver failed for driver'; end if;
 end $$;
 
