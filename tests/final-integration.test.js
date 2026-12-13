@@ -41,10 +41,14 @@ test('product variant PUT checks scoped Supabase errors and never reads an undef
   const end = source.indexOf('async function handleProductImages', start);
   assert.ok(start >= 0 && end > start, 'variant handler boundaries exist');
   const handler = source.slice(start, end);
-  assert.match(handler, /if \(updated\.error\)/);
-  assert.match(handler, /if \(stockResult\.error\)/);
-  assert.match(handler, /if \(refreshed\.error\)/);
-  assert.doesNotMatch(handler, /if \(error\)\s*\{/);
+  const putStart = handler.indexOf("if (req.method === 'PUT')");
+  const deleteStart = handler.indexOf("if (req.method === 'DELETE')", putStart);
+  assert.ok(putStart >= 0 && deleteStart > putStart, 'variant PUT boundaries exist');
+  const putHandler = handler.slice(putStart, deleteStart);
+  assert.match(putHandler, /if \(updated\.error\)/);
+  assert.match(putHandler, /if \(stockResult\.error\)/);
+  assert.match(putHandler, /if \(refreshed\.error\)/);
+  assert.doesNotMatch(putHandler, /if \(error\)\s*\{/);
 });
 
 test('schema endpoint remains admin-only and non-cacheable', () => {
