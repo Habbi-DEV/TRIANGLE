@@ -191,6 +191,29 @@ begin
   end if;
 end $test$;
 
+-- Legacy cancelled order with item lines lacking product_id is ambiguous:
+-- block deletion rather than assume those historical lines consumed no stock.
+insert into public.orders(id,status) values (13,'cancelled');
+insert into public.order_items(order_id,product_id,quantity) values (13,null,1);
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    perform public.delete_order_and_restore_stock(13);
+  exception when sqlstate 'P0001' then blocked := true;
+  end;
+  if not blocked then raise exception 'expected NULL product_id reconciliation block'; end if;
+  if not exists(select 1 from public.orders where id=13 and status='cancelled') then
+    raise exception 'ambiguous NULL product_id order was deleted';
+  end if;
+  if not exists(select 1 from public.order_items where order_id=13 and product_id is null) then
+    raise exception 'ambiguous NULL product_id line was deleted';
+  end if;
+  if (select stock from public.products where id=1) <> 92 then
+    raise exception 'ambiguous NULL product_id order changed stock';
+  end if;
+end $test$;
+
 -- A restore-log failure rolls the cancellation state transition and stock changes back.
 insert into public.order_items(order_id,product_id,quantity) values (8,1,2);
 create function public.fail_restore_log() returns trigger language plpgsql as
