@@ -1,5 +1,6 @@
 import supabase from './_lib/db-client.js';
-import { setCors, requireAuth } from './_lib/auth.js';
+import {
+  protectApi,setCors, requireAuth } from './_lib/auth.js';
 import { broadcastDriverEvent, DRIVER_EVENTS } from './_lib/broadcast.js';
 import { internalError, cleanText } from './_lib/validate.js';
 
@@ -100,6 +101,7 @@ async function restoreStockForCancelledOrder(order) {
 }
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, PUT, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
