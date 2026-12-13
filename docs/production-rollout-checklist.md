@@ -72,7 +72,7 @@ A follow-up read-only query enumerated the ambiguous cancelled rows: 24 orders, 
 
 Automated CI is green on head `2afe787bf931269a2cf8492831920323ca87cdf9`, including the full 16-migration chain, bootstrap restore, RLS/API regressions, atomic inventory/checkout/cancellation, and lazy-loading production build. PR #27 remains Draft and must not be merged until every item below is checked against the exact final PR head:
 
-- [ ] Vercel Preview deployment is `READY` for the exact head SHA (not an older commit). Current Vercel check is blocked by the project's daily build-rate quota; this is not a passing preview.
+- [ ] Vercel Preview deployment is `READY` for the exact head SHA (not an older commit). A Vercel Preview is now READY for exact head `fac6ce14b5ca6b1324db608aa2cc23113fd91197` (`https://triangle-byo9qt3w9-shopnows-projects.vercel.app`). The production build completed and generated 67 PWA precache entries (990.53 KiB); this resolves the earlier daily build-rate quota block for this commit.
 - [ ] Customer smoke test: browse menu, add item, place cash-on-delivery order, view order status, and cancel an eligible order.
 - [ ] Staff smoke test: manager/admin access, cashier/kitchen role boundaries, order status transitions, product/variant edit, inventory adjustment, and settings/schema endpoint authorization.
 - [ ] Driver smoke test: go online/offline, see only available/assigned orders, accept an order, progress delivery, and complete with the delivery OTP; confirm customer PII, OTP and access tokens are not exposed in driver responses.
@@ -82,3 +82,17 @@ Automated CI is green on head `2afe787bf931269a2cf8492831920323ca87cdf9`, includ
 - [ ] Re-run/verify CI and Preview on the exact head after any final change; then remove Draft status and merge once explicitly approved.
 
 **Current decision:** HOLD merge. Automated CI is green, but Preview and authenticated role-based smoke tests are not yet complete. No production DB, Storage or deployment changes are authorized by this checklist.
+
+
+### Read-only Preview smoke checks — 2026-12-13
+
+On the READY Preview for `fac6ce14b5ca6b1324db608aa2cc23113fd91197`:
+
+- [x] Homepage responds HTTP 200 and serves the TRIANGLE app shell.
+- [x] Public products endpoint responds HTTP 200 with public-safe fields; public variants expose `in_stock`, not raw stock counts.
+- [x] Categories and sauces endpoints respond HTTP 200.
+- [x] Unauthenticated schema endpoint responds HTTP 401.
+- [x] Unauthenticated driver-orders, staff, inventory and stats endpoints respond HTTP 401.
+- [x] Unauthenticated lookup of a real legacy order ID responds HTTP 403 without customer data, OTP or access token.
+
+These checks are read-only. They do not replace authenticated customer/staff/driver workflow tests or the image-upload test; those remain merge gates.
