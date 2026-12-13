@@ -3,6 +3,7 @@ import { setCors, requireManager, requireAdmin, requireStaff } from './_lib/auth
 import { broadcastDriverEvent, DRIVER_EVENTS } from './_lib/broadcast.js';
 import { sendPushToOrder } from './_lib/push.js';
 import {
+  protectApi,
   internalError, toId, cleanText, isValidPhone, ORDER_TRANSITIONS, rateLimit, audit,
 } from './_lib/validate.js';
 
@@ -55,6 +56,7 @@ function maskOrderForCustomer(order) {
 }
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, POST, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 

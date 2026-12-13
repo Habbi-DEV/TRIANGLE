@@ -1,6 +1,6 @@
 import supabase from './_lib/db-client.js';
 import { setCors, requireManager } from './_lib/auth.js';
-import { internalError, toId, audit } from './_lib/validate.js';
+import { protectApi, internalError, toId, audit  } from './_lib/validate.js';
 
 const TABLE_STATUSES = ['available', 'occupied', 'reserved', 'cleaning'];
 const ACTIVE_ORDER_STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery'];
@@ -13,6 +13,7 @@ async function openOrderForTable(tableNumber) {
 }
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, POST, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
