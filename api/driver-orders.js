@@ -172,6 +172,22 @@ export default async function handler(req, res) {
     if (req.method === 'PUT') {
       const { id, action } = req.body || {};
 
+      // Online status is a server-side profile mutation. Never accept a
+      // profile/user id from the client: the authenticated session owns the row.
+      if (action === 'set_online') {
+        if (typeof req.body?.is_online !== 'boolean') {
+          return res.status(400).json({ error: 'is_online must be a boolean' });
+        }
+        const { data, error } = await supabase
+          .from('profiles')
+          .update({ is_online: req.body.is_online })
+          .eq('id', user.id)
+          .select('is_online')
+          .single();
+        if (error || !data) throw error || new Error('Unable to update online status');
+        return res.status(200).json({ is_online: data.is_online });
+      }
+
       // --- Driver-initiated cancellation --------------------------------
       // e.g. the driver reached the address but the customer isn't
       // answering or refuses the order. Unlike the normal step
