@@ -1,7 +1,6 @@
 import supabase from './_lib/db-client.js';
-import {
-  protectApi,setCors, requireManager } from './_lib/auth.js';
-import { internalError, toId, cleanText, audit } from './_lib/validate.js';
+import { setCors, requireManager } from './_lib/auth.js';
+import { protectApi, internalError, toId, cleanText, audit } from './_lib/validate.js';
 
 const REASONS = ['initial', 'restock', 'sale', 'waste', 'correction'];
 
