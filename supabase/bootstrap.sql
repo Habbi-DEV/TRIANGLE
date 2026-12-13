@@ -1915,6 +1915,7 @@ declare
   v_order public.orders%rowtype;
   r record;
   v_logged_qty bigint;
+  v_sold_qty bigint;
 begin
   select * into v_order
     from public.orders
@@ -1945,8 +1946,45 @@ begin
            and il.reason::text = 'correction'
            and il.notes like 'Order #' || (1000 + p_order_id)::text || ' cancelled%';
 
-        if v_logged_qty is distinct from r.quantity then
-          raise exception 'Legacy cancelled order % requires stock reconciliation before deletion', p_order_id
+        if v_logged_qty = r.quantity then
+          -- Exact historical cancellation correction proves this line was restored.
+          null;
+        elsif v_logged_qty = 0 then
+          -- A matching sale log with no cancellation correction proves the stock
+          -- decrement occurred and no cancellation restore was recorded.
+          select coalesce(sum(il.change), 0)::bigint
+            into v_sold_qty
+            from public.inventory_logs il
+           where il.product_id = r.product_id
+             and il.variant_id is not distinct from r.variant_id
+             and il.reason::text = 'sale'
+             and il.notes = 'Sold in order #' || (1000 + p_order_id)::text;
+
+          if v_sold_qty = -r.quantity then
+            if r.variant_id is not null then
+              update public.product_variants
+                 set stock = stock + r.quantity
+               where id = r.variant_id;
+            else
+              update public.products
+                 set stock = stock + r.quantity
+               where id = r.product_id;
+            end if;
+
+            insert into public.inventory_logs(product_id, variant_id, change, reason, notes)
+            values (
+              r.product_id,
+              r.variant_id,
+              r.quantity,
+              'correction',
+              'Order #' || (1000 + p_order_id) || ' deleted by admin — legacy cancellation stock restored'
+            );
+          else
+            raise exception 'Legacy cancelled order % requires stock reconciliation before deletion', p_order_id
+              using errcode = 'P0001';
+          end if;
+        else
+          raise exception 'Legacy cancelled order % has partial or conflicting stock logs', p_order_id
             using errcode = 'P0001';
         end if;
       end loop;
