@@ -27,20 +27,21 @@ export default async function handler(req, res) {
       }
       if (id === admin.id) return res.status(400).json({ error: 'You cannot change your own role here' });
 
-      // FIX: last-admin guard — never demote the final admin.
-      if (role !== 'admin') {
-        const { count } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'admin');
-        if ((count || 0) <= 1) {
-          const { data: target } = await supabase.from('profiles').select('role').eq('id', id).single();
-          if (target?.role === 'admin') {
-            return res.status(409).json({ error: 'Cannot demote the last admin' });
-          }
-        }
+      // The RPC serializes role changes and rechecks the actor's admin role
+      // after acquiring a transaction-scoped lock. This closes the race where
+      // two administrators could otherwise demote each other simultaneously.
+      const { data, error } = await supabase.rpc('set_staff_role', {
+        p_actor_id: admin.id,
+        p_target_id: id,
+        p_new_role: role,
+      });
+      if (error) {
+        if (error.code === 'P0001') return res.status(409).json({ error: 'Cannot demote the last admin' });
+        if (error.code === 'P0002') return res.status(404).json({ error: 'Staff profile not found' });
+        if (error.code === '42501') return res.status(403).json({ error: 'Admin access required' });
+        if (error.code === '22023') return res.status(400).json({ error: error.message });
+        return internalError(res, error, 'staff atomic role update');
       }
-
-      const { data, error } = await supabase.from('profiles').update({ role })
-        .eq('id', id).select('id, email, full_name, role, created_at').single();
-      if (error) return internalError(res, error, 'staff PUT');
       // Verify trigger didn't silently revert
       if (data?.role !== role) return res.status(409).json({ error: 'Role change was blocked by database policy' });
       await audit(supabase, { actorId: admin.id, action: `staff.role.${role}`, entity: 'profiles', entityId: id });

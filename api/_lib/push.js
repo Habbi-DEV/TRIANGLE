@@ -1,5 +1,6 @@
 import webpush from 'web-push';
 import supabase from './db-client.js';
+import { isAllowedPushEndpoint } from './push-endpoint.js';
 
 // ----------------------------------------------------------------------------
 // Web Push (customer order-status alerts) — real OS-level notifications that
@@ -58,6 +59,10 @@ export async function sendPushToOrder(orderId, payload) {
   await Promise.all(
     subs.map(async (s) => {
       try {
+        if (!isAllowedPushEndpoint(s.endpoint)) {
+          console.warn(`[push] skipped untrusted endpoint for subscription ${s.id}`);
+          return;
+        }
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           body
