@@ -72,7 +72,7 @@ jobs:
       - name: Verify restored object inventory
         run: |
           docker run -i --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 <<'SQL'
-          do $
+          do $block$
           begin
             if (select count(*) from pg_tables where schemaname='public') <> 18 then raise exception 'Expected 18 public tables'; end if;
             if (select count(*) from pg_type t join pg_namespace n on n.oid=t.typnamespace where n.nspname='public' and t.typtype='e') <> 7 then raise exception 'Expected 7 public enum types'; end if;
