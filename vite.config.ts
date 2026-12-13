@@ -18,6 +18,11 @@ export default defineConfig(async ({ mode }) => {
         'icons/favicon-16.png',
         'icons/favicon-32.png',
         'icons/apple-touch-icon.png',
+        'icons/icon-192.png',
+        'icons/icon-512.png',
+        'icons/icon-192-maskable.png',
+        'icons/icon-512-maskable.png',
+        'favicon.svg',
       ],
       manifest: {
         name: 'TRIANGLE',
@@ -43,9 +48,11 @@ export default defineConfig(async ({ mode }) => {
         // runtimeCaching below) doesn't support hand-writing the whole
         // file, but does support bolting on extra scripts this way.
         importScripts: ['push-sw.js'],
-        // App shell (JS/CSS/HTML/fonts/images built by Vite) — precached
-        // automatically by the plugin so the app opens instantly offline.
-        globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp,woff2}'],
+        // Precache the app shell and small vector/font assets. Product and
+        // hero images are intentionally excluded here: the CacheFirst image
+        // runtime rule below stores them as customers view them, avoiding a
+        // large first-install download while preserving repeat/offline access.
+        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
         navigateFallback: '/index.html',
         runtimeCaching: [
           // Menu data (categories/products/promotions) — full offline support:
