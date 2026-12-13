@@ -41,29 +41,41 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Prepare Supabase-managed prerequisites
         run: |
-          docker run -i --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 <<'SQL'
+          cat > /tmp/schema-prerequisites.sql <<'SQL'
           CREATE ROLE anon NOLOGIN;
           CREATE ROLE authenticated NOLOGIN;
           CREATE ROLE service_role NOLOGIN BYPASSRLS;
           CREATE ROLE supabase_admin NOLOGIN;
-          create schema auth;
-          create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb not null default '{}'::jsonb);
-          create or replace function auth.uid() returns uuid language sql stable as $function$
-            select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
-          $function$;
-          create or replace function auth.role() returns text language sql stable as $function$
-            select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user)
-          $function$;
-          create schema storage;
-          create table storage.buckets (
-            id text primary key, name text not null, public boolean not null default false,
-            file_size_limit bigint, allowed_mime_types text[]
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (
+            id uuid primary key,
+            email text,
+            raw_user_meta_data jsonb not null default '{}'::jsonb
           );
-          create table storage.objects (
-            id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text not null
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $function$
+            SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $function$;
+          CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $function$
+            SELECT coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user)
+          $function$;
+          CREATE SCHEMA storage;
+          CREATE TABLE storage.buckets (
+            id text primary key,
+            name text not null,
+            public boolean not null default false,
+            file_size_limit bigint,
+            allowed_mime_types text[]
           );
-          alter table storage.objects enable row level security;
+          CREATE TABLE storage.objects (
+            id uuid primary key default gen_random_uuid(),
+            bucket_id text references storage.buckets(id),
+            name text not null
+          );
+          ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
           SQL
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 -f /tmp/schema-prerequisites.sql
+          '
       - name: Restore production-derived schema snapshot
         run: |
           docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
