@@ -323,8 +323,9 @@ jobs:
       - name: Verify the one-file bootstrap bundle on a fresh database
         run: |
           docker run --rm --network host -e PGPASSWORD=postgres postgres:17 createdb -h 127.0.0.1 -U postgres triangle_bootstrap
+          sed '/^CREATE ROLE /d' /tmp/full-chain-prerequisites.sql > /tmp/bootstrap-prerequisites.sql
           docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
-            psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f /tmp/full-chain-prerequisites.sql
+            psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f /tmp/bootstrap-prerequisites.sql
           '
           docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
             psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f supabase/bootstrap.sql
