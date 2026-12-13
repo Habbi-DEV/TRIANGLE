@@ -906,10 +906,14 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT SELECT, 
 -- 8. Storage bucket configuration and policies
 INSERT INTO storage.buckets (id,name,public,file_size_limit,allowed_mime_types) VALUES ('menu-images','menu-images',true,NULL,NULL) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name,public=EXCLUDED.public,file_size_limit=EXCLUDED.file_size_limit,allowed_mime_types=EXCLUDED.allowed_mime_types;
 
-DROP POLICY IF EXISTS menu_images_admin_delete ON storage.objects;\nCREATE POLICY menu_images_admin_delete ON storage.objects AS PERMISSIVE FOR DELETE TO PUBLIC USING (((bucket_id = 'menu-images'::text) AND is_admin()));
-DROP POLICY IF EXISTS menu_images_admin_insert ON storage.objects;\nCREATE POLICY menu_images_admin_insert ON storage.objects AS PERMISSIVE FOR INSERT TO PUBLIC WITH CHECK (((bucket_id = 'menu-images'::text) AND is_admin()));
-DROP POLICY IF EXISTS menu_images_admin_update ON storage.objects;\nCREATE POLICY menu_images_admin_update ON storage.objects AS PERMISSIVE FOR UPDATE TO PUBLIC USING (((bucket_id = 'menu-images'::text) AND is_admin()));
-DROP POLICY IF EXISTS menu_images_public_read ON storage.objects;\nCREATE POLICY menu_images_public_read ON storage.objects AS PERMISSIVE FOR SELECT TO PUBLIC USING ((bucket_id = 'menu-images'::text));
+DROP POLICY IF EXISTS menu_images_admin_delete ON storage.objects;
+CREATE POLICY menu_images_admin_delete ON storage.objects AS PERMISSIVE FOR DELETE TO PUBLIC USING (((bucket_id = 'menu-images'::text) AND is_admin()));
+DROP POLICY IF EXISTS menu_images_admin_insert ON storage.objects;
+CREATE POLICY menu_images_admin_insert ON storage.objects AS PERMISSIVE FOR INSERT TO PUBLIC WITH CHECK (((bucket_id = 'menu-images'::text) AND is_admin()));
+DROP POLICY IF EXISTS menu_images_admin_update ON storage.objects;
+CREATE POLICY menu_images_admin_update ON storage.objects AS PERMISSIVE FOR UPDATE TO PUBLIC USING (((bucket_id = 'menu-images'::text) AND is_admin()));
+DROP POLICY IF EXISTS menu_images_public_read ON storage.objects;
+CREATE POLICY menu_images_public_read ON storage.objects AS PERMISSIVE FOR SELECT TO PUBLIC USING ((bucket_id = 'menu-images'::text));
 
 -- 9. Schema USAGE grants
 GRANT USAGE ON SCHEMA public TO anon;
