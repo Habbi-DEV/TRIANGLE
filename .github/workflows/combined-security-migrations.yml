@@ -188,3 +188,135 @@ jobs:
             if not has_table_privilege('service_role','public.products','INSERT') or not has_table_privilege('service_role','public.products','UPDATE') then raise exception 'service_role product writes missing'; end if;
           end $$;
           SQL
+
+
+  full-production-baseline-migration-chain:
+    name: Restore live baseline and apply all 16 pending migrations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_full_chain
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_full_chain"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Prepare minimal Supabase-managed prerequisites
+        run: |
+          cat > /tmp/full-chain-prerequisites.sql <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          CREATE ROLE supabase_admin NOLOGIN;
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (
+            id uuid primary key,
+            email text,
+            raw_user_meta_data jsonb not null default '{}'::jsonb
+          );
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $function$
+            SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $function$;
+          CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $function$
+            SELECT coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user)
+          $function$;
+          CREATE SCHEMA storage;
+          CREATE TABLE storage.buckets (
+            id text primary key,
+            name text not null,
+            public boolean not null default false,
+            file_size_limit bigint,
+            allowed_mime_types text[]
+          );
+          CREATE TABLE storage.objects (
+            id uuid primary key default gen_random_uuid(),
+            bucket_id text references storage.buckets(id),
+            name text not null
+          );
+          ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+          SQL
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f /tmp/full-chain-prerequisites.sql
+          '
+      - name: Restore production-derived schema baseline
+        run: |
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f supabase/schema-production-baseline.sql
+          '
+      - name: Apply every pending migration in timestamp order
+        run: |
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            set -eu
+            count=0
+            for migration in /workspace/supabase/migrations/*.sql; do
+              echo "=== Applying $(basename "$migration") ==="
+              psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f "$migration"
+              count=$((count + 1))
+            done
+            test "$count" -eq 16
+            echo "Successfully applied $count timestamp-ordered migrations."
+          '
+      - name: Verify final security and lifecycle invariants
+        run: |
+          cat > /tmp/full-chain-verify.sql <<'SQL'
+          DO $verify$
+          BEGIN
+            IF has_table_privilege('anon','public.orders','INSERT')
+               OR has_table_privilege('authenticated','public.orders','INSERT')
+               OR has_table_privilege('anon','public.orders','TRUNCATE')
+               OR has_table_privilege('authenticated','public.orders','TRUNCATE') THEN
+              RAISE EXCEPTION 'Browser order write/TRUNCATE privileges remain';
+            END IF;
+            IF has_table_privilege('anon','public.profiles','UPDATE')
+               OR has_table_privilege('authenticated','public.profiles','UPDATE') THEN
+              RAISE EXCEPTION 'Browser profile UPDATE remains';
+            END IF;
+            IF NOT has_table_privilege('service_role','public.orders','INSERT')
+               OR NOT has_table_privilege('service_role','public.profiles','UPDATE') THEN
+              RAISE EXCEPTION 'Trusted service_role write path missing';
+            END IF;
+            IF has_function_privilege('anon','public.is_driver()','EXECUTE') THEN
+              RAISE EXCEPTION 'anon can execute is_driver';
+            END IF;
+            IF to_regprocedure('public.create_order_with_items(jsonb,jsonb)') IS NULL
+               OR to_regprocedure('public.cancel_order_by_driver(bigint,text)') IS NULL
+               OR to_regprocedure('public.adjust_inventory_stock(bigint,integer,text,text)') IS NULL
+               OR to_regprocedure('public.set_staff_role(uuid,uuid,text)') IS NULL THEN
+              RAISE EXCEPTION 'Expected atomic checkout/cancel/inventory/role RPC missing';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='sync_dine_in_table_state' AND NOT tgisinternal)
+               OR EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_orders_occupancy' AND NOT tgisinternal)
+               OR to_regprocedure('public.sync_table_occupancy()') IS NOT NULL THEN
+              RAISE EXCEPTION 'Dine-in lifecycle final state is incorrect';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM storage.buckets
+              WHERE id='menu-images' AND public=true
+                AND file_size_limit=3145728
+                AND allowed_mime_types=ARRAY['image/webp','image/gif']::text[]
+            ) THEN
+              RAISE EXCEPTION 'menu-images bucket configuration incorrect';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM pg_policies
+              WHERE schemaname='storage' AND tablename='objects'
+                AND policyname IN ('menu_images_admin_insert','menu_images_admin_update','menu_images_admin_delete')
+            ) THEN
+              RAISE EXCEPTION 'Legacy direct storage write policies remain';
+            END IF;
+          END
+          $verify$;
+          SQL
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f /tmp/full-chain-verify.sql
+          '
