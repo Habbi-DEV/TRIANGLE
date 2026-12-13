@@ -110,9 +110,9 @@ export default async function handler(req, res) {
             }
           } else {
             // Legacy row without token: mask PII
-            const { customer_phone, delivery_address, delivery_lat, delivery_lng, customer_name, notes, ...rest } = order;
+            const safeLegacyOrder = maskLegacyOrderForCustomer(order);
             const { data: items } = await supabase.from('order_items').select('*').eq('order_id', order.id).order('id');
-            return res.status(200).json({ ...rest, items: items || [] });
+            return res.status(200).json({ ...safeLegacyOrder, items: items || [] });
           }
         }
         const { data: items } = await supabase
