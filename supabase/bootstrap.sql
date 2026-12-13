@@ -1490,8 +1490,6 @@ commit;
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211230000_pack_component_stock_snapshots.sql
--- ============================================================================
-
 -- Pack inventory snapshots: decrement the pack SKU and its exact components,
 -- then restore those same buckets from the immutable order-line snapshot.
 begin;
@@ -1656,6 +1654,15 @@ declare
   affected integer;
   note_text text;
 begin
+  if exists (
+    select 1 from public.order_items
+     where order_id = p_order_id
+       and product_id is null
+  ) then
+    raise exception 'Order % contains lines without product IDs; manual stock reconciliation is required', p_order_id
+      using errcode = 'P0001';
+  end if;
+
   update public.orders
      set stock_restored_at = pg_catalog.now()
    where id = p_order_id and stock_restored_at is null
@@ -1758,7 +1765,6 @@ revoke execute on function public.prevent_order_pack_snapshot_change() from publ
 
 commit;
 
--- ============================================================================
 -- END SOURCE supabase/migrations/20261211230000_pack_component_stock_snapshots.sql
 -- ============================================================================
 
