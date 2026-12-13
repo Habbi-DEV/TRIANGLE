@@ -142,7 +142,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $delete_guard$
 declare
   v_order public.orders%rowtype;
   r record;
@@ -203,7 +203,7 @@ begin
 
   return true;
 end;
-$;
+$delete_guard$;
 
 revoke execute on function public.cancel_order_by_customer(bigint,uuid,text)
   from public, anon, authenticated;
