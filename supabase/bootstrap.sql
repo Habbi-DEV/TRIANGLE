@@ -972,9 +972,9 @@ GRANT USAGE ON SCHEMA storage TO service_role;
 
 COMMIT;
 
-
+-- ============================================================================
 -- END SOURCE supabase/schema.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261209041700_restrict_public_order_inserts.sql
@@ -1024,9 +1024,9 @@ $$;
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261209041700_restrict_public_order_inserts.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211170000_revoke_public_truncate.sql
@@ -1050,9 +1050,9 @@ alter default privileges for role supabase_admin in schema public
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211170000_revoke_public_truncate.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211171000_harden_security_definer_functions.sql
@@ -1161,9 +1161,9 @@ alter default privileges for role supabase_admin in schema public
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211171000_harden_security_definer_functions.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211180000_restrict_order_driver_rls.sql
@@ -1266,9 +1266,9 @@ end $$;
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211180000_restrict_order_driver_rls.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211190000_restrict_profile_updates.sql
@@ -1300,9 +1300,9 @@ end $$;
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211190000_restrict_profile_updates.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211200000_revoke_browser_table_writes.sql
@@ -1351,9 +1351,9 @@ end $$;
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211200000_revoke_browser_table_writes.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211210000_harden_menu_storage.sql
@@ -1407,9 +1407,9 @@ end $$;
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211210000_harden_menu_storage.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211220000_reject_overselling_stock.sql
@@ -1484,9 +1484,9 @@ revoke execute on function public.decrement_product_stock()
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211220000_reject_overselling_stock.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211230000_pack_component_stock_snapshots.sql
@@ -1758,9 +1758,9 @@ revoke execute on function public.prevent_order_pack_snapshot_change() from publ
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211230000_pack_component_stock_snapshots.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211240000_atomic_cancel_delete_stock_restore.sql
@@ -1910,9 +1910,11 @@ returns boolean
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $
 declare
   v_order public.orders%rowtype;
+  r record;
+  v_logged_qty bigint;
 begin
   select * into v_order
     from public.orders
@@ -1923,9 +1925,41 @@ begin
     return false;
   end if;
 
-  -- Completed orders represent fulfilled sales and must not be restocked.
-  -- Pending/in-progress/cancelled rows are restored idempotently before deletion.
-  if v_order.status::text <> 'completed' then
+  if v_order.status::text = 'cancelled' then
+    -- Legacy cancelled rows may have been restocked before stock_restored_at
+    -- was introduced/reliably maintained. Never restock them blindly.
+    -- Accept only exact per-product/variant correction-log evidence.
+    if v_order.stock_restored_at is null then
+      for r in
+        select product_id, variant_id, sum(quantity)::bigint as quantity
+          from public.order_items
+         where order_id = p_order_id
+           and product_id is not null
+         group by product_id, variant_id
+      loop
+        select coalesce(sum(il.change), 0)::bigint
+          into v_logged_qty
+          from public.inventory_logs il
+         where il.product_id = r.product_id
+           and il.variant_id is not distinct from r.variant_id
+           and il.reason::text = 'correction'
+           and il.notes like 'Order #' || (1000 + p_order_id)::text || ' cancelled%';
+
+        if v_logged_qty is distinct from r.quantity then
+          raise exception 'Legacy cancelled order % requires stock reconciliation before deletion', p_order_id
+            using errcode = 'P0001';
+        end if;
+      end loop;
+
+      -- No item rows means there is no stock to restore. Exact log matches
+      -- above mean stock was already restored. In both cases, claim it once.
+      update public.orders
+         set stock_restored_at = pg_catalog.now()
+       where id = p_order_id
+         and stock_restored_at is null;
+    end if;
+  elsif v_order.status::text <> 'completed' then
+    -- Pending/in-progress rows are restored idempotently before deletion.
     perform public.restore_order_stock(
       p_order_id,
       'Order #' || (1000 + p_order_id) || ' deleted by admin — stock restored'
@@ -1937,7 +1971,7 @@ begin
 
   return true;
 end;
-$$;
+$;
 
 revoke execute on function public.cancel_order_by_customer(bigint,uuid,text)
   from public, anon, authenticated;
@@ -1955,9 +1989,9 @@ grant execute on function public.delete_order_and_restore_stock(bigint) to servi
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211240000_atomic_cancel_delete_stock_restore.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211250000_atomic_checkout_stock_reservation.sql
@@ -2533,9 +2567,9 @@ grant execute on function public.replace_pack_items(bigint,jsonb) to service_rol
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211250000_atomic_checkout_stock_reservation.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211260000_delivery_otp_attempt_limits.sql
@@ -2645,9 +2679,9 @@ grant execute on function public.complete_delivery_with_otp(bigint, uuid, text)
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211260000_delivery_otp_attempt_limits.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211270000_atomic_inventory_adjustments.sql
@@ -2826,9 +2860,9 @@ grant execute on function public.adjust_inventory_stock(bigint,bigint,integer,te
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211270000_atomic_inventory_adjustments.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211280000_atomic_staff_role_changes.sql
@@ -2921,9 +2955,9 @@ grant execute on function public.set_staff_role(uuid,uuid,text)
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211280000_atomic_staff_role_changes.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211290000_dine_in_table_lifecycle.sql
@@ -3060,9 +3094,9 @@ for each row execute function public.sync_dine_in_table_state();
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261211290000_dine_in_table_lifecycle.sql
-
+-- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261212010000_harden_table_occupancy_trigger.sql
@@ -3079,5 +3113,7 @@ drop function if exists public.sync_table_occupancy();
 
 commit;
 
-
+-- ============================================================================
 -- END SOURCE supabase/migrations/20261212010000_harden_table_occupancy_trigger.sql
+-- ============================================================================
+
