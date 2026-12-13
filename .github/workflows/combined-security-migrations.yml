@@ -41,7 +41,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Prepare Supabase-managed prerequisites
         run: |
-          docker run --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 <<'SQL'
+          docker run -i --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 <<'SQL'
           do $
           begin
             if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
@@ -74,7 +74,7 @@ jobs:
           '
       - name: Verify restored object inventory
         run: |
-          docker run --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 <<'SQL'
+          docker run -i --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 <<'SQL'
           do $
           begin
             if (select count(*) from pg_tables where schemaname='public') <> 18 then raise exception 'Expected 18 public tables'; end if;
@@ -159,7 +159,7 @@ jobs:
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_security.test.sql
       - name: Verify combined ACL and function hardening
         run: |
-          docker run --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
+          docker run -i --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
             if has_table_privilege('anon','public.orders','INSERT') or has_table_privilege('authenticated','public.orders','INSERT') then raise exception 'PR6/PR9 order INSERT privilege remains'; end if;
