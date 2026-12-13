@@ -1,5 +1,51 @@
-// Shared security helpers: validation, sanitization, audit, in-function rate limit.
-// Used by all /api handlers (defense-in-depth alongside middleware.ts).
+// Shared security helpers: validation, sanitization, audit, and per-function API protection.
+// Imported by every /api handler so protections do not consume an extra Vercel function.
+
+// Preserve the former middleware protections inside existing API functions.
+// Each serverless function has its own in-memory counter; this is per function
+// and per instance, not a globally shared rate limit.
+const BLOCKED_IPS = new Set(
+  (process.env.BLOCKED_IPS || '').split(',').map((ip) => ip.trim()).filter(Boolean)
+);
+const API_RATE_WINDOW_MS = 60_000;
+const API_RATE_MAX_REQUESTS = 300;
+const apiRateHits = new Map();
+
+export function protectApi(req, res) {
+  const forwarded = req.headers?.['x-forwarded-for'];
+  const forwardedIp = Array.isArray(forwarded)
+    ? forwarded[0]
+    : typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : '';
+  const ip = req.headers?.['x-real-ip'] || forwardedIp || 'unknown';
+
+  if (BLOCKED_IPS.has(ip)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return false;
+  }
+
+  // Keep preflight behavior unchanged: the handler adds CORS headers and
+  // returns its existing 204 response without consuming the rate limit.
+  if (req.method === 'OPTIONS') return true;
+
+  const now = Date.now();
+  const timestamps = (apiRateHits.get(ip) || []).filter((t) => now - t < API_RATE_WINDOW_MS);
+  timestamps.push(now);
+  apiRateHits.set(ip, timestamps);
+
+  if (apiRateHits.size > 5000) {
+    for (const [key, values] of apiRateHits) {
+      if (values.every((t) => now - t > API_RATE_WINDOW_MS)) apiRateHits.delete(key);
+    }
+  }
+
+  if (timestamps.length > API_RATE_MAX_REQUESTS) {
+    res.setHeader?.('Retry-After', '60');
+    res.status(429).json({ error: 'Too many requests' });
+    return false;
+  }
+
+  return true;
+}
 
 export function internalError(res, err, label = 'API error') {
   console.error(label, err?.stack || err);
