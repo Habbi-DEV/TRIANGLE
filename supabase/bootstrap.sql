@@ -1317,7 +1317,7 @@ alter default privileges for role postgres in schema public
   revoke all on tables from public, anon, authenticated;
 alter default privileges for role postgres in schema public
   revoke all on sequences from public, anon, authenticated;
-do $
+do $$
 declare t record;
 begin
   for t in select c.oid, c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') loop
@@ -1330,7 +1330,7 @@ begin
       raise exception 'browser DML privilege remains on public.%', t.relname;
     end if;
   end loop;
-end $;
+end $$;
 
 commit;
 
