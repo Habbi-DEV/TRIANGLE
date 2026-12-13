@@ -46,16 +46,10 @@ create policy orders_staff_read on public.orders
   for select to authenticated
   using (public.is_staff());
 
-create policy orders_driver_scope_read on public.orders
-  for select to authenticated
-  using (
-    public.is_driver()
-    and order_type = 'delivery'
-    and (
-      (status = 'ready' and driver_id is null)
-      or driver_id = auth.uid()
-    )
-  );
+-- Drivers receive sanitized order data through /api/driver-orders (service_role).
+-- Do not grant row-level SELECT here: row policies cannot redact
+-- delivery_otp/access_token columns from a driver who can read a row.
+-- Driver clients refresh via the scoped API, polling, and id-only broadcasts.
 
 drop policy if exists order_items_public_insert on public.order_items;
 drop policy if exists order_items_admin_delete on public.order_items;
