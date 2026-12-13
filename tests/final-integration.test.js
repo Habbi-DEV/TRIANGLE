@@ -86,3 +86,23 @@ test('driver feeds do not subscribe to raw order rows or expose secret columns v
   assert.match(driverHook, /order_ready/);
   assert.ok(driverHook.includes('/api/driver-orders?scope='));
 });
+
+test('customer entry point stays separate from staff auth and heavy overlays', () => {
+  const app = readFileSync('src/App.tsx', 'utf8');
+  const menu = readFileSync('src/pages/MenuPage.tsx', 'utf8');
+  const cart = readFileSync('src/components/customer/CartSheet.tsx', 'utf8');
+  const staffAuth = readFileSync('src/components/StaffAuthLayout.tsx', 'utf8');
+  const customerApi = readFileSync('src/lib/customerApi.ts', 'utf8');
+
+  assert.match(app, /const AdminLayout = lazy\(/);
+  assert.match(app, /const DriverLayout = lazy\(/);
+  assert.doesNotMatch(app, /import \{ AuthProvider \}/);
+  assert.match(app, /StaffAuthLayout/);
+  assert.match(staffAuth, /AuthProvider/);
+  assert.match(menu, /lazy\(\(\) => import\('\.\.\/components\/customer\/CartSheet'\)\)/);
+  assert.match(menu, /lazy\(\(\) => import\('\.\.\/components\/customer\/OrderTracker'\)\)/);
+  assert.ok(menu.includes("fetch('/api/products?public=1')"));
+  assert.match(menu, /from '\.\.\/lib\/customerApi'/);
+  assert.match(cart, /publicApi/);
+  assert.doesNotMatch(customerApi, /supabase\.auth|getSession|Authorization/);
+});
