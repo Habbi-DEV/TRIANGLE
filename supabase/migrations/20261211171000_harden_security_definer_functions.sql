@@ -89,6 +89,8 @@ grant execute on function public.is_driver() to authenticated, service_role;
 
 -- PostgreSQL grants EXECUTE to PUBLIC by default for newly created functions.
 -- Revoke that global default as well as the explicit schema-level API grants.
+-- Only postgres-owned defaults are mutable here; supabase_admin defaults are
+-- platform-managed and cannot be altered by the project postgres role.
 alter default privileges for role postgres
   revoke execute on functions from public;
 alter default privileges for role postgres in schema public
