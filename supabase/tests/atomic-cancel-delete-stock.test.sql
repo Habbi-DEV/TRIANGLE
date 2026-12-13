@@ -135,6 +135,44 @@ begin
   if (select stock from public.products where id=1) <> 94 then raise exception 'completed order was incorrectly restocked'; end if;
 end $test$;
 
+-- Legacy cancelled order with exact historical restore logs: delete without restocking twice.
+insert into public.orders(id,status) values (9,'cancelled');
+insert into public.order_items(order_id,product_id,quantity) values (9,1,3);
+update public.products set stock=stock+3 where id=1;
+insert into public.inventory_logs(product_id,change,reason,notes)
+values (1,3,'correction','Order #1009 cancelled — stock restored');
+do $test$
+begin
+  if not public.delete_order_and_restore_stock(9) then raise exception 'legacy restored order delete failed'; end if;
+  if (select stock from public.products where id=1) <> 94 then raise exception 'legacy restored order was restocked twice'; end if;
+end $test$;
+
+-- Legacy cancelled order with no item rows has nothing to restore and can be deleted.
+insert into public.orders(id,status) values (10,'cancelled');
+do $test$
+begin
+  if not public.delete_order_and_restore_stock(10) then raise exception 'empty legacy cancelled order delete failed'; end if;
+  if (select stock from public.products where id=1) <> 94 then raise exception 'empty legacy order changed stock'; end if;
+end $test$;
+
+-- Legacy cancelled order with item rows but no matching restoration log is blocked.
+insert into public.orders(id,status) values (11,'cancelled');
+insert into public.order_items(order_id,product_id,quantity) values (11,1,2);
+do $test$
+begin
+  begin
+    perform public.delete_order_and_restore_stock(11);
+    raise exception 'expected legacy stock reconciliation block';
+  exception when sqlstate 'P0001' then null;
+  end;
+  if not exists(select 1 from public.orders where id=11 and status='cancelled') then
+    raise exception 'ambiguous legacy order was deleted';
+  end if;
+  if (select stock from public.products where id=1) <> 92 then
+    raise exception 'ambiguous legacy order changed stock';
+  end if;
+end $test$;
+
 -- A restore-log failure rolls the cancellation state transition and stock changes back.
 insert into public.order_items(order_id,product_id,quantity) values (8,1,2);
 create function public.fail_restore_log() returns trigger language plpgsql as
@@ -156,7 +194,7 @@ begin
     if sqlerrm = 'expected injected restore failure' then raise; end if;
   end;
   if (select status from public.orders where id=8) <> 'pending' then raise exception 'failed restore left cancelled status'; end if;
-  if (select stock from public.products where id=1) <> 92 then raise exception 'failed restore changed stock'; end if;
+  if (select stock from public.products where id=1) <> 90 then raise exception 'failed restore changed stock'; end if;
   if (select stock_restored_at from public.orders where id=8) is not null then raise exception 'failed restore left claim timestamp'; end if;
 end $test$;
 
