@@ -1772,7 +1772,7 @@ begin;
 
 create or replace function public.cancel_order_by_customer(
   p_order_id bigint,
-  p_access_token text,
+  p_access_token uuid,
   p_cancel_reason text
 )
 returns jsonb
@@ -1939,7 +1939,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.cancel_order_by_customer(bigint,text,text)
+revoke execute on function public.cancel_order_by_customer(bigint,uuid,text)
   from public, anon, authenticated;
 revoke execute on function public.cancel_order_by_staff(bigint,text)
   from public, anon, authenticated;
@@ -1948,7 +1948,7 @@ revoke execute on function public.cancel_order_by_driver(bigint,uuid,text,text)
 revoke execute on function public.delete_order_and_restore_stock(bigint)
   from public, anon, authenticated;
 
-grant execute on function public.cancel_order_by_customer(bigint,text,text) to service_role;
+grant execute on function public.cancel_order_by_customer(bigint,uuid,text) to service_role;
 grant execute on function public.cancel_order_by_staff(bigint,text) to service_role;
 grant execute on function public.cancel_order_by_driver(bigint,uuid,text,text) to service_role;
 grant execute on function public.delete_order_and_restore_stock(bigint) to service_role;
