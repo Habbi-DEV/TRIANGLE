@@ -102,9 +102,9 @@ export function isValidPrice(n, max = 100000) {
   return Number.isFinite(v) && v >= 0 && v <= max;
 }
 
-// ---- In-function sliding-window rate limit (per serverless instance) ----
-// middleware.ts already does this at the edge; this is a second layer so a
-// direct function invocation is still throttled.
+// ---- Endpoint-specific sliding-window rate limit (per serverless instance) ----
+// These stricter limits protect sensitive mutations in addition to protectApi's
+// baseline per-function limit.
 const hits = new Map();
 export function rateLimit(req, res, { windowMs = 60_000, max = 60, key = null } = {}) {
   const ip =
