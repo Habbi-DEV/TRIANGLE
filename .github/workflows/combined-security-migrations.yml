@@ -335,3 +335,30 @@ jobs:
           docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
             psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f /tmp/full-chain-verify.sql
           '
+
+  atomic-cancel-delete-stock-regression:
+    name: Atomic cancellation and legacy stock reconciliation regression
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_cancel_restore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_cancel_restore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Run atomic cancellation, deletion and legacy stock reconciliation tests
+        run: |
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_cancel_restore -v ON_ERROR_STOP=1 -f supabase/tests/atomic-cancel-delete-stock.test.sql
+          '
