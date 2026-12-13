@@ -1,10 +1,11 @@
 import supabase from './_lib/db-client.js';
 import { setCors, requireManager } from './_lib/auth.js';
-import { internalError } from './_lib/validate.js';
+import { protectApi, internalError } from './_lib/validate.js';
 
 const ACTIVE = ['pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery'];
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 

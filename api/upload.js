@@ -1,6 +1,6 @@
 import supabase from './_lib/db-client.js';
 import { setCors, requireAdmin } from './_lib/auth.js';
-import { internalError, audit, rateLimit } from './_lib/validate.js';
+import { protectApi, internalError, audit, rateLimit } from './_lib/validate.js';
 
 const EXT_MIME = {
   gif: 'image/gif',
@@ -26,6 +26,7 @@ function hasValidSignature(buf, ext) {
 }
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'POST, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 

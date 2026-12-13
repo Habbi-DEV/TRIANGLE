@@ -1,7 +1,7 @@
 import supabase from './_lib/db-client.js';
 import { setCors, requireAuth } from './_lib/auth.js';
 import { broadcastDriverEvent, DRIVER_EVENTS } from './_lib/broadcast.js';
-import { internalError, cleanText } from './_lib/validate.js';
+import { protectApi, internalError, cleanText } from './_lib/validate.js';
 
 // Only these two roles may use the driver endpoints. Admins are included so
 // staff can test/support the flow from an admin account without needing a
@@ -72,6 +72,7 @@ function stripSecrets(orders) {
 }
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, PUT, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 

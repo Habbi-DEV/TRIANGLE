@@ -1,11 +1,12 @@
 import supabase from './_lib/db-client.js';
 import { setCors, requireAdmin } from './_lib/auth.js';
-import { internalError, audit } from './_lib/validate.js';
+import { protectApi, internalError, audit } from './_lib/validate.js';
 
 const ASSIGNABLE_ROLES = new Set(['admin', 'cashier', 'kitchen', 'delivery_driver', 'pending']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, PUT, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
