@@ -47,7 +47,9 @@ These 16 files are in timestamp order in the repository. They are not listed as 
 
 They must be tested against the production-derived baseline in a disposable database before any rollout.
 
-## Historical SQL under `docs/sql-archive/`
+## Historical SQL removed from the working tree
+
+After the live schema baseline was restored successfully and the full 16-file migration chain passed on disposable PostgreSQL 17, obsolete historical SQL copies were removed from the active working tree. Their prior versions remain recoverable through Git history. The descriptions below document their purpose and provenance; they are not executable instructions.
 
 These are historical scripts moved out of the public web directory. They are retained for provenance, not as a single executable batch:
 
@@ -61,7 +63,9 @@ These are historical scripts moved out of the public web directory. They are ret
 
 The live catalog currently contains many resulting objects from these historical feature areas (including product variants, pack items, driver fields/status, push subscriptions, and brand/theme settings). That confirms those end-state objects exist; it does not prove which exact historical file/version was executed.
 
-## Root-level SQL scripts
+## Removed root-level SQL scripts
+
+The following one-off scripts were removed after their schema effects were checked against the live catalog snapshot. Their exact prior contents remain in Git history.
 
 ### `supabase-migration-security.sql`
 
