@@ -320,3 +320,15 @@ jobs:
           docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
             psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f /tmp/full-chain-verify.sql
           '
+      - name: Verify the one-file bootstrap bundle on a fresh database
+        run: |
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:17 createdb -h 127.0.0.1 -U postgres triangle_bootstrap
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f /tmp/full-chain-prerequisites.sql
+          '
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f supabase/bootstrap.sql
+          '
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f /tmp/full-chain-verify.sql
+          '
