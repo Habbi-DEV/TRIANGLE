@@ -67,3 +67,18 @@ This checklist is preparatory only. PR #27 remains draft/open/unmerged. No produ
 ### Additional legacy NULL-product cancellation cases — 2026-12-13
 
 A follow-up read-only query enumerated the ambiguous cancelled rows: 24 orders, 31 order-item lines, 38 total units, dated 2026-08-20 through 2026-08-26. The lines retain historical item names and quantities but have `product_id IS NULL`; none has a usable variant reference or pack snapshot. No inventory-log note matching either the historical order ID or the application's displayed order-number convention was found. Therefore these rows cannot be safely classified as restored or not restored from the available database evidence. The delete RPC explicitly blocks all such orders until an operator reconciles them from independent historical records. Do not manually increment stock based only on item names/quantities; do not delete these orders as part of routine cleanup.
+
+## PR #27 merge gate — verified 2026-12-13
+
+Automated CI is green on head `2afe787bf931269a2cf8492831920323ca87cdf9`, including the full 16-migration chain, bootstrap restore, RLS/API regressions, atomic inventory/checkout/cancellation, and lazy-loading production build. PR #27 remains Draft and must not be merged until every item below is checked against the exact final PR head:
+
+- [ ] Vercel Preview deployment is `READY` for the exact head SHA (not an older commit). Current Vercel check is blocked by the project's daily build-rate quota; this is not a passing preview.
+- [ ] Customer smoke test: browse menu, add item, place cash-on-delivery order, view order status, and cancel an eligible order.
+- [ ] Staff smoke test: manager/admin access, cashier/kitchen role boundaries, order status transitions, product/variant edit, inventory adjustment, and settings/schema endpoint authorization.
+- [ ] Driver smoke test: go online/offline, see only available/assigned orders, accept an order, progress delivery, and complete with the delivery OTP; confirm customer PII, OTP and access tokens are not exposed in driver responses.
+- [ ] Confirm customer, staff and driver actions still work with browser table writes revoked; no production client should rely on direct Supabase INSERT/UPDATE/DELETE or sequence access.
+- [ ] Confirm image upload in the Preview (WebP transparency, GIF passthrough, size limit and rejected MIME types).
+- [ ] Before production release, take a recoverable database backup and apply only the unapplied timestamped migrations in order. Never run `supabase/schema.sql` or `supabase/bootstrap.sql` against the existing production database.
+- [ ] Re-run/verify CI and Preview on the exact head after any final change; then remove Draft status and merge once explicitly approved.
+
+**Current decision:** HOLD merge. Automated CI is green, but Preview and authenticated role-based smoke tests are not yet complete. No production DB, Storage or deployment changes are authorized by this checklist.
