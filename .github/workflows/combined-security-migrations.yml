@@ -289,8 +289,8 @@ jobs:
               RAISE EXCEPTION 'anon can execute is_driver';
             END IF;
             IF to_regprocedure('public.create_order_with_items(jsonb,jsonb)') IS NULL
-               OR to_regprocedure('public.cancel_order_by_driver(bigint,text)') IS NULL
-               OR to_regprocedure('public.adjust_inventory_stock(bigint,integer,text,text)') IS NULL
+               OR to_regprocedure('public.cancel_order_by_driver(bigint,uuid,text,text)') IS NULL
+               OR to_regprocedure('public.adjust_inventory_stock(bigint,bigint,integer,text,text,uuid)') IS NULL
                OR to_regprocedure('public.set_staff_role(uuid,uuid,text)') IS NULL THEN
               RAISE EXCEPTION 'Expected atomic checkout/cancel/inventory/role RPC missing';
             END IF;
