@@ -25,7 +25,8 @@ begin
   if not exists(select 1 from storage.buckets where id='menu-images' and public=true and file_size_limit=3145728 and allowed_mime_types=array['image/webp','image/gif']::text[]) then failures:=array_append(failures,'storage bucket enforces 3 MB WebP/GIF limits'); end if;
   if not has_table_privilege('service_role','storage.objects','INSERT') then failures:=array_append(failures,'service_role retains storage uploads'); end if;
   if exists(select 1 from pg_policies where schemaname='public' and tablename='orders' and policyname in ('orders_driver_scope_update','orders_staff_update','orders_admin_delete','orders_public_insert')) then failures:=array_append(failures,'broad order mutation policies are removed'); end if;
-  if exists(select 1 from pg_policies where schemaname='public' and tablename='orders' and policyname in ('orders_staff_read','orders_driver_scope_read') and roles <> '{authenticated}') then failures:=array_append(failures,'order read policies target authenticated only'); end if;
+  if exists(select 1 from pg_policies where schemaname='public' and tablename='orders' and policyname='orders_staff_read' and roles <> '{authenticated}') then failures:=array_append(failures,'staff order read policy targets authenticated only'); end if;
+  if exists(select 1 from pg_policies where schemaname='public' and tablename='orders' and policyname='orders_driver_scope_read') then failures:=array_append(failures,'drivers must not have direct row SELECT that exposes secret order columns'); end if;
   if cardinality(failures)>0 then raise exception 'RLS hardening failed: %',array_to_string(failures,';'); end if;
 end $$;
 
@@ -41,18 +42,19 @@ begin
 end $$;
 reset role;
 
--- Drivers see only ready unassigned deliveries and their own deliveries.
+-- Drivers receive order data only from the sanitized /api/driver-orders route.
+-- Direct RLS row reads are disabled because a row policy cannot hide OTP/token columns.
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
 set role authenticated;
-do $$
-declare ids text;
+do $
+declare n integer;
 begin
   if public.is_staff() then raise exception 'driver must not be classified as manager staff'; end if;
-  select string_agg(id::text,',' order by id) into ids from public.orders;
-  if ids <> '1,2' then raise exception 'driver should see only own + available deliveries, saw %',ids; end if;
+  select count(*) into n from public.orders;
+  if n <> 0 then raise exception 'driver must not directly read orders (secret columns would be exposed), saw %',n; end if;
   if exists(select 1 from public.order_items) then raise exception 'driver must not read order_items directly'; end if;
   if has_table_privilege(current_user,'public.products','UPDATE') then raise exception 'driver must not have direct UPDATE privilege on products'; end if;
-end $$;
+end $;
 reset role;
 
 -- A normal signed-in customer sees no orders.
