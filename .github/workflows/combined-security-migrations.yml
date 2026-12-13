@@ -83,18 +83,22 @@ jobs:
           '
       - name: Verify restored object inventory
         run: |
-          docker run -i --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 <<'SQL'
-          do $block$
-          begin
-            if (select count(*) from pg_tables where schemaname='public') <> 18 then raise exception 'Expected 18 public tables'; end if;
-            if (select count(*) from pg_type t join pg_namespace n on n.oid=t.typnamespace where n.nspname='public' and t.typtype='e') <> 7 then raise exception 'Expected 7 public enum types'; end if;
-            if (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='S') <> 14 then raise exception 'Expected 14 public identity sequences'; end if;
-            if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f') <> 14 then raise exception 'Expected 14 public functions'; end if;
-            if (select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and not t.tgisinternal) <> 17 then raise exception 'Expected 17 public triggers'; end if;
-            if (select count(*) from pg_policies where schemaname='public') <> 37 then raise exception 'Expected 37 public RLS policies'; end if;
-            if (select count(*) from pg_policies where schemaname='storage' and tablename='objects') <> 4 then raise exception 'Expected 4 menu storage policies'; end if;
-          end $block$;
+          cat > /tmp/schema-verify.sql <<'SQL'
+          DO $block$
+          BEGIN
+            IF (SELECT count(*) FROM pg_tables WHERE schemaname='public') <> 18 THEN RAISE EXCEPTION 'Expected 18 public tables'; END IF;
+            IF (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typtype='e') <> 7 THEN RAISE EXCEPTION 'Expected 7 public enum types'; END IF;
+            IF (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='S') <> 14 THEN RAISE EXCEPTION 'Expected 14 public identity sequences'; END IF;
+            IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prokind='f') <> 14 THEN RAISE EXCEPTION 'Expected 14 public functions'; END IF;
+            IF (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal) <> 17 THEN RAISE EXCEPTION 'Expected 17 public triggers'; END IF;
+            IF (SELECT count(*) FROM pg_policies WHERE schemaname='public') <> 37 THEN RAISE EXCEPTION 'Expected 37 public RLS policies'; END IF;
+            IF (SELECT count(*) FROM pg_policies WHERE schemaname='storage' AND tablename='objects') <> 4 THEN RAISE EXCEPTION 'Expected 4 menu storage policies'; END IF;
+          END
+          $block$;
           SQL
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 -f /tmp/schema-verify.sql
+          '
 
   combined-postgres16:
     name: Apply PR 6-9 plus profile-write migration sequentially on PostgreSQL 17
