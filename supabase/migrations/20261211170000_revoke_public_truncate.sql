@@ -2,6 +2,8 @@
 -- TRUNCATE bypasses row-level security, so it must not be granted to
 -- anon/authenticated on existing tables or future public tables.
 -- Keep service_role and owner privileges unchanged.
+-- This applies to future objects created by postgres. Supabase-managed
+-- defaults owned by supabase_admin cannot be changed by the project postgres role.
 
 begin;
 
