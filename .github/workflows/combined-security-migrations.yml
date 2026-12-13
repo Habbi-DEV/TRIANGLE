@@ -10,7 +10,7 @@ on:
     paths:
       - "supabase/migrations/**"
       - "supabase/tests/**"
-      - "supabase/schema-production-baseline.sql"
+      - "supabase/schema.sql"
       - ".github/workflows/combined-security-migrations.yml"
   workflow_dispatch:
 
@@ -79,7 +79,7 @@ jobs:
       - name: Restore production-derived schema snapshot
         run: |
           docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
-            psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 -f supabase/schema-production-baseline.sql
+            psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 -f supabase/schema.sql
           '
       - name: Verify restored object inventory
         run: |
@@ -251,7 +251,7 @@ jobs:
       - name: Restore production-derived schema baseline
         run: |
           docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
-            psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f supabase/schema-production-baseline.sql
+            psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f supabase/schema.sql
           '
       - name: Apply every pending migration in timestamp order
         run: |
