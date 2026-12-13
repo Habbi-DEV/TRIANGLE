@@ -46,7 +46,7 @@ reset role;
 -- Direct RLS row reads are disabled because a row policy cannot hide OTP/token columns.
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
 set role authenticated;
-do $
+do $$
 declare n integer;
 begin
   if public.is_staff() then raise exception 'driver must not be classified as manager staff'; end if;
@@ -54,7 +54,7 @@ begin
   if n <> 0 then raise exception 'driver must not directly read orders (secret columns would be exposed), saw %',n; end if;
   if exists(select 1 from public.order_items) then raise exception 'driver must not read order_items directly'; end if;
   if has_table_privilege(current_user,'public.products','UPDATE') then raise exception 'driver must not have direct UPDATE privilege on products'; end if;
-end $;
+end $$;
 reset role;
 
 -- A normal signed-in customer sees no orders.
