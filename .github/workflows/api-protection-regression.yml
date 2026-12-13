@@ -1,0 +1,32 @@
+name: API protection regression
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'middleware.ts'
+      - 'tests/api-protection.test.js'
+      - '.github/workflows/api-protection-regression.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'middleware.ts'
+      - 'tests/api-protection.test.js'
+      - '.github/workflows/api-protection-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  api-protection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/api-protection.test.js
+      - run: npm run build

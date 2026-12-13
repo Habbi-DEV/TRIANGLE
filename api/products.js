@@ -1,6 +1,6 @@
 import supabase from './_lib/db-client.js';
 import { setCors, requireManager } from './_lib/auth.js';
-import { internalError, toId, cleanText, isSafeImageUrl, isValidPrice, rateLimit, audit } from './_lib/validate.js';
+import { protectApi, internalError, toId, cleanText, isSafeImageUrl, isValidPrice, rateLimit, audit } from './_lib/validate.js';
 
 async function syncProductSupplements(productId, supplementIds) {
   const { error: delErr } = await supabase.from('product_supplements').delete().eq('product_id', productId);
@@ -262,6 +262,7 @@ const PRODUCT_BADGES = new Set(['popular', 'new', 'limited']);
 const cleanBadge = (b) => (b == null || b === '' ? null : PRODUCT_BADGES.has(b) ? b : undefined);
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, POST, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
@@ -279,7 +280,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       // Public menu: hide unavailable + hidden addons by default is done client-side,
       // but don't leak stock counts to public (FIX H5).
-      const isStaffCall = !!req.headers.authorization;
+      const isStaffCall = req.query.public !== '1' && !!req.headers.authorization;
       if (isStaffCall && !(await requireManager(req, res))) return;
       let q = supabase.from('products').select('*').order('category_id').order('name');
       if (req.query.category_id) {

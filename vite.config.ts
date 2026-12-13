@@ -18,6 +18,11 @@ export default defineConfig(async ({ mode }) => {
         'icons/favicon-16.png',
         'icons/favicon-32.png',
         'icons/apple-touch-icon.png',
+        'icons/icon-192.png',
+        'icons/icon-512.png',
+        'icons/icon-192-maskable.png',
+        'icons/icon-512-maskable.png',
+        'favicon.svg',
       ],
       manifest: {
         name: 'TRIANGLE',
@@ -43,39 +48,65 @@ export default defineConfig(async ({ mode }) => {
         // runtimeCaching below) doesn't support hand-writing the whole
         // file, but does support bolting on extra scripts this way.
         importScripts: ['push-sw.js'],
-        // App shell (JS/CSS/HTML/fonts/images built by Vite) — precached
-        // automatically by the plugin so the app opens instantly offline.
-        globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp,woff2}'],
+        // Precache the app shell and small vector/font assets. Product and
+        // hero images are intentionally excluded here: the CacheFirst image
+        // runtime rule below stores them as customers view them, avoiding a
+        // large first-install download while preserving repeat/offline access.
+        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
         navigateFallback: '/index.html',
         runtimeCaching: [
-          // Menu data (categories/products/promotions) — full offline support:
-          // show the last cached version immediately, refresh in the
-          // background whenever a connection is available.
+          // SECURITY: private or staff-scoped API responses must never enter
+          // shared Cache Storage. Customer products opt into the public cache
+          // with ?public=1; staff product/variant/image calls stay NetworkOnly.
+          // The admin schema endpoint is also NetworkOnly even when PR #19 is
+          // integrated later.
           {
             urlPattern: ({ url }) =>
-              url.pathname.startsWith('/api/categories') || url.pathname.startsWith('/api/products'),
+              (url.pathname === '/api/products' &&
+                (url.searchParams.get('public') !== '1' ||
+                  url.searchParams.has('variants') ||
+                  url.searchParams.has('images'))) ||
+              [
+                '/api/orders',
+                '/api/driver-orders',
+                '/api/stats',
+                '/api/staff',
+                '/api/inventory',
+                '/api/tables',
+                '/api/upload',
+                '/api/push',
+              ].includes(url.pathname) ||
+              (url.pathname === '/api/settings' && url.searchParams.get('schema') === '1'),
+            handler: 'NetworkOnly',
+          },
+          // Public customer menu data — only the explicit public product
+          // response is cached; manager responses include stock and stay online-only.
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/categories') ||
+              (url.pathname === '/api/products' &&
+                url.searchParams.get('public') === '1' &&
+                !url.searchParams.has('variants') &&
+                !url.searchParams.has('images')),
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'triangle-menu-data',
               expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 7 },
             },
           },
-          // Restaurant settings (name/logo/currency) — same treatment, it's
-          // what drives the header branding on first paint.
+          // Restaurant settings (name/logo/currency) — public fields only.
+          // The private schema endpoint above is explicitly excluded.
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/settings'),
+            urlPattern: ({ url }) =>
+              url.pathname === '/api/settings' && url.searchParams.get('schema') !== '1',
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'triangle-settings',
               expiration: { maxEntries: 5, maxAgeSeconds: 60 * 60 * 24 * 7 },
             },
           },
-          // SECURITY FIX: sensitive APIs (orders/driver-orders/stats/staff) are
-          // NetworkOnly — never cached. Caching PII in Cache Storage keeps it
-          // readable by any XSS for 24h, shared across users on one device,
-          // and not purged on logout. Public menu/settings stay cached.
-          // Product photos and any remote image host (e.g. Supabase storage)
-          // — cache-first, they rarely change once uploaded.
+          // Product photos and remote image hosts (e.g. Supabase storage) are
+          // cached after first use, not downloaded during initial PWA install.
           {
             urlPattern: ({ request, url }) =>
               request.destination === 'image' || url.pathname.startsWith('/images/'),

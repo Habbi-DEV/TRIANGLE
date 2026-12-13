@@ -148,7 +148,7 @@ export default function MenuPage() {
   useEffect(() => {
     Promise.all([
       fetch('/api/categories').then((r) => r.json()),
-      fetch('/api/products').then((r) => r.json()),
+      fetch('/api/products?public=1').then((r) => r.json()),
       fetch('/api/categories?type=promotion&active=1').then((r) => r.json()),
     ])
       .then(([cats, prods, promos]) => {

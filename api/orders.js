@@ -3,7 +3,8 @@ import supabase from './_lib/db-client.js';
 import { setCors, requireManager, requireAdmin } from './_lib/auth.js';
 import { broadcastDriverEvent, DRIVER_EVENTS } from './_lib/broadcast.js';
 import { sendPushToOrder } from './_lib/push.js';
-import {
+import { maskLegacyOrderForCustomer } from './_lib/order-ownership.js';
+import { protectApi,
   internalError, toId, cleanText, isValidPhone, ORDER_TRANSITIONS, rateLimit, audit,
 } from './_lib/validate.js';
 
@@ -56,6 +57,7 @@ function maskOrderForCustomer(order) {
 }
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, POST, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 

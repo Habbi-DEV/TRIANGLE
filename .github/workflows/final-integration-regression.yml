@@ -1,0 +1,39 @@
+name: Final security and PWA integration regression
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'vite.config.ts'
+      - 'src/pages/MenuPage.tsx'
+      - 'src/pages/admin/SchemaPage.tsx'
+      - 'supabase/schema.sql'
+      - 'docs/sql-archive/**'
+      - 'public/**'
+      - 'tests/final-integration.test.js'
+      - '.github/workflows/final-integration-regression.yml'
+  push:
+    branches: [integration/final-security-pwa]
+
+permissions:
+  contents: read
+
+jobs:
+  final-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/final-integration.test.js
+      - run: node --test tests/api-protection.test.js tests/schema-api-security.test.js tests/pwa-cache-policy.test.js
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.invalid
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.invalid
