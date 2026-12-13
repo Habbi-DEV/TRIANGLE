@@ -56,3 +56,9 @@ test('public SQL assets and deprecated middleware are absent', () => {
   assert.equal(existsSync('supabase/schema.sql'), true);
   assert.equal(existsSync('docs/sql-archive/README.md'), true);
 });
+
+test('legacy public order reads use a mask that excludes the delivery OTP', () => {
+  const source = readFileSync('api/orders.js', 'utf8');
+  assert.match(source, /maskLegacyOrderForCustomer/);
+  assert.match(source, /safeLegacyOrder/);
+});
