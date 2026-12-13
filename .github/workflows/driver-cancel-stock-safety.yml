@@ -1,0 +1,22 @@
+name: Driver cancellation stock safety
+on:
+  pull_request:
+    paths:
+      - 'api/driver-orders.js'
+      - 'tests/driver-cancel-stock-restore.test.js'
+      - '.github/workflows/driver-cancel-stock-safety.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'api/driver-orders.js'
+      - 'tests/driver-cancel-stock-restore.test.js'
+      - '.github/workflows/driver-cancel-stock-safety.yml'
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/driver-cancel-stock-restore.test.js
