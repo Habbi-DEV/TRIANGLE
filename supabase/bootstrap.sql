@@ -36,8 +36,10 @@
 --   16) supabase/migrations/20261211290000_dine_in_table_lifecycle.sql
 --   17) supabase/migrations/20261212010000_harden_table_occupancy_trigger.sql
 --
--- The baseline and all migrations are included verbatim below. Each file's
--- own transaction boundaries are preserved.
+-- The baseline and all migrations are included below. Their transaction
+-- boundaries are preserved. Supabase-managed default-privilege statements
+-- targeting supabase_admin are omitted because the project postgres role
+-- cannot alter another role's defaults.
 --
 
 
@@ -949,19 +951,6 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, UPDATE
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO postgres;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO service_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO postgres;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO service_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLES TO anon;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLES TO authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLES TO postgres;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLES TO service_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO anon;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO postgres;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO service_role;
-
 -- 8. Storage bucket configuration and policies
 INSERT INTO storage.buckets (id,name,public,file_size_limit,allowed_mime_types) VALUES ('menu-images','menu-images',true,NULL,NULL) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name,public=EXCLUDED.public,file_size_limit=EXCLUDED.file_size_limit,allowed_mime_types=EXCLUDED.allowed_mime_types;
 
@@ -1056,10 +1045,6 @@ revoke truncate on all tables in schema public
 
 alter default privileges for role postgres in schema public
   revoke truncate on tables from public, anon, authenticated;
-
-alter default privileges for role supabase_admin in schema public
-  revoke truncate on tables from public, anon, authenticated;
-
 commit;
 
 -- ============================================================================
@@ -1163,14 +1148,8 @@ grant execute on function public.is_driver() to authenticated, service_role;
 -- Revoke that global default as well as the explicit schema-level API grants.
 alter default privileges for role postgres
   revoke execute on functions from public;
-alter default privileges for role supabase_admin
-  revoke execute on functions from public;
-
 alter default privileges for role postgres in schema public
   revoke execute on functions from anon, authenticated;
-alter default privileges for role supabase_admin in schema public
-  revoke execute on functions from anon, authenticated;
-
 commit;
 
 -- ============================================================================
@@ -1339,13 +1318,8 @@ revoke all on all sequences in schema public
 -- default; an intentional public SELECT can be granted explicitly per table.
 alter default privileges for role postgres in schema public
   revoke all on tables from public, anon, authenticated;
-alter default privileges for role supabase_admin in schema public
-  revoke all on tables from public, anon, authenticated;
 alter default privileges for role postgres in schema public
   revoke all on sequences from public, anon, authenticated;
-alter default privileges for role supabase_admin in schema public
-  revoke all on sequences from public, anon, authenticated;
-
 do $$
 declare t record;
 begin
