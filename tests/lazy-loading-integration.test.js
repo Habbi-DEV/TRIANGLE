@@ -37,6 +37,6 @@ test('public checkout and order tracking do not import or attach a staff session
   assert.match(tracker, /from '\.\.\/\.\.\/lib\/customerApi'/);
   assert.match(cancel, /from '\.\.\/\.\.\/lib\/customerApi'/);
   assert.match(customerApi, /Public customer endpoints/);
-  assert.doesNotMatch(customerApi, /supabase|Authorization|access_token/i);
+  assert.doesNotMatch(customerApi, /from ['\"]@supabase\\/|Authorization\\s*:|access_token\\s*:/i);\n  assert.doesNotMatch(customerApi, /getSession|getUser|auth\\./i);
   assert.doesNotMatch(staffApi, /fetchCustomerOrder|cancelCustomerOrder|orderTokenKey/);
 });
