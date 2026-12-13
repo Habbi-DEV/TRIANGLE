@@ -96,3 +96,9 @@ On the READY Preview for `fac6ce14b5ca6b1324db608aa2cc23113fd91197`:
 - [x] Unauthenticated lookup of a real legacy order ID responds HTTP 403 without customer data, OTP or access token.
 
 These checks are read-only. They do not replace authenticated customer/staff/driver workflow tests or the image-upload test; those remain merge gates.
+
+### Critical Preview environment isolation finding — 2026-12-13
+
+Vercel project environment metadata (queried without decrypting any values) shows `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are configured for both `production` and `preview`. Therefore the current Vercel Preview is connected to the production Supabase project; it is not a safe staging environment. Do not submit test orders, cancel/delete orders, adjust inventory, change driver online status, edit products/staff/settings, or upload/delete Storage objects from this Preview. Only read-only smoke checks were performed. Before authenticated end-to-end tests, provision/configure a separate isolated Supabase test project and map the Preview environment to its URL and keys; never expose or copy production service-role credentials into test output. Do not create a paid Supabase branch as part of this step.
+
+**Deployment sequencing warning:** the new application code depends on the pending RPCs and security migrations, while the current production app may still rely on pre-hardening behavior. Plan a controlled maintenance/release window: verified backup, apply the reviewed timestamped migrations in order, deploy the matching application commit immediately, then run production read-only health checks. Do not run `schema.sql` or `bootstrap.sql` against the existing production database. This sequencing requires explicit production approval and a rollback plan.
