@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
+const menuPage = readFileSync(new URL('../src/pages/MenuPage.tsx', import.meta.url), 'utf8');
+const productsApi = readFileSync(new URL('../api/products.js', import.meta.url), 'utf8');
 
 test('PWA precaches the app shell but not the full product-image library', () => {
   assert.match(source, /globPatterns:\s*\['\*\*\/\*\.\{js,css,html,svg,woff2\}'\]/);
@@ -26,10 +28,39 @@ test('all manifest icons remain explicitly included in the precache', () => {
 
 test('images are still cached on first use and reused offline', () => {
   assert.match(source, /request\.destination === 'image' \|\| url\.pathname\.startsWith\('\/images\/'\)/);
-  assert.match(source, /cacheName: 'triangle-images'[\s\S]*?handler: 'CacheFirst'/);
+  assert.match(source, /handler: 'CacheFirst'[\s\S]*?cacheName: 'triangle-images'/);
   assert.match(source, /cacheName: 'triangle-images'[\s\S]*?expiration: \{ maxEntries: 150, maxAgeSeconds: 60 \* 60 \* 24 \* 30 \}/);
 });
 
-test('sensitive API routes remain excluded from runtime cache', () => {
-  assert.match(source, /SECURITY: sensitive APIs \(orders\/driver-orders\/stats\/staff\) are[\s\S]*?NetworkOnly/);
+test('private API responses and manager product data use NetworkOnly', () => {
+  for (const path of [
+    '/api/products',
+    '/api/orders',
+    '/api/driver-orders',
+    '/api/stats',
+    '/api/staff',
+    '/api/inventory',
+    '/api/tables',
+    '/api/upload',
+    '/api/push',
+  ]) {
+    assert.ok(source.includes(`'${path}'`), `${path} must be in the private API matcher`);
+  }
+  assert.match(source, /handler: 'NetworkOnly'/);
+  assert.match(source, /url\.searchParams\.get\('schema'\) === '1'/);
+});
+
+test('only explicitly public products are cached by the customer menu', () => {
+  assert.ok(menuPage.includes("fetch('/api/products?public=1')"));
+  assert.match(source, /url\.searchParams\.get\('public'\) === '1'/);
+  assert.match(source, /url\.searchParams\.get\('public'\) !== '1'/);
+  assert.match(productsApi, /req\.query\.public !== '1' && !!req\.headers\.authorization/);
+  assert.match(productsApi, /if \(isStaffCall && !\(await requireManager\(req, res\)\)\) return;/);
+});
+
+test('sensitive APIs are not added to the public stale-while-revalidate rule', () => {
+  const menuRule = source.slice(source.indexOf('// Public customer menu data'), source.indexOf('// Restaurant settings'));
+  assert.ok(menuRule.includes("url.pathname.startsWith('/api/categories')"));
+  assert.ok(menuRule.includes("url.searchParams.get('public') === '1'"));
+  assert.ok(!menuRule.includes("url.pathname === '/api/orders'"));
 });
