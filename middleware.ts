@@ -1,16 +1,15 @@
-// Vercel Edge Middleware — s'exécute AVANT que la requête n'atteigne l'une
-// des 10 fonctions /api, donc réduit la charge (et la facturation) sur ces
-// dernières pour tout trafic abusif rejeté ici.
+// Vercel Routing Middleware — runs before matching /api functions so
+// abusive requests can be rejected before reaching those functions.
 //
-// Ce projet n'utilise pas Next.js (Vite + React), donc ce middleware
-// n'importe PAS 'next/server' — uniquement les API Web standard
-// (Request/Response) plus `@vercel/edge`, le paquet officiel et léger conçu
-// précisément pour le Edge Middleware hors-Next.js.
+// This Vite + React project uses standard Web Request/Response APIs and
+// @vercel/edge's next() helper to continue routing. Run on the supported
+// Node.js middleware runtime rather than the deprecated Edge runtime.
 
 import { next } from '@vercel/edge';
 
 export const config = {
   matcher: '/api/:path*',
+  runtime: 'nodejs',
 };
 
 // ----------------------------------------------------------------------------
@@ -24,12 +23,12 @@ const BLOCKED_IPS = new Set(
 // ----------------------------------------------------------------------------
 // Rate limiting — fenêtre glissante EN MÉMOIRE.
 //
-// LIMITE IMPORTANTE À CONNAÎTRE : chaque instance Edge de Vercel a sa PROPRE
-// mémoire. Sous forte charge, Vercel répartit les requêtes sur plusieurs
-// instances dans le monde entier, donc cette limite est "par instance", pas
-// globale — un attaquant distribué peut en théorie la contourner. C'est une
-// protection de référence contre les abus basiques (scripts naïfs, un seul
-// client qui martèle une route), PAS une protection anti-DDoS distribuée.
+// LIMITE IMPORTANTE À CONNAÎTRE : chaque instance Node.js de middleware Vercel
+// a sa PROPRE mémoire. Sous forte charge, Vercel répartit les requêtes sur
+// plusieurs instances, donc cette limite est "par instance", pas globale —
+// un attaquant distribué peut en théorie la contourner. C'est une protection
+// de référence contre les abus basiques (scripts naïfs, un seul client qui
+// martèle une route), PAS une protection anti-DDoS distribuée.
 //
 // Pour une limite globale fiable en production, remplacez ce bloc par
 // @upstash/ratelimit + Upstash Redis (quelques lignes, service gratuit en
@@ -63,7 +62,7 @@ function isRateLimited(ip: string): boolean {
   hits.set(ip, timestamps);
 
   // Purge best-effort pour éviter une fuite mémoire non bornée sur une
-  // instance Edge longue durée.
+  // instance middleware longue durée.
   if (hits.size > 5000) {
     for (const [key, arr] of hits) {
       if (arr.every((t) => now - t > WINDOW_MS)) hits.delete(key);
