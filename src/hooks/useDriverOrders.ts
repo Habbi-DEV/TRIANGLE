@@ -86,32 +86,33 @@ export default function useDriverOrders(scope: 'available' | 'mine', pollMs = 40
     refresh();
     const iv = setInterval(refresh, pollMs);
 
-    const channel = supabase.channel(`triangle-driver-orders-${scope}`);
+    // Do not subscribe drivers to raw orders postgres_changes: row-level RLS
+    // cannot redact delivery_otp/access_token from event records. The
+    // available feed uses id-only broadcasts; all order data comes from the
+    // sanitized /api/driver-orders response. Polling remains the fallback for
+    // the driver's assigned-order history/status changes.
+    const channel = scope === 'available'
+      ? supabase.channel('triangle-driver-orders-available')
+      : null;
 
-    channel.on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'orders', filter: 'order_type=eq.delivery' },
-      refresh,
-    );
-
-    if (scope === 'available') {
+    if (channel) {
       channel
         .on('broadcast', { event: 'order_ready' }, refresh)
         .on('broadcast', { event: 'order_taken' }, refresh)
         .on('broadcast', { event: 'order_removed' }, refresh);
-    }
 
-    try {
-      channel.subscribe();
-    } catch (err) {
-      console.error('[driver-orders] realtime unavailable, polling fallback active:', err);
+      try {
+        channel.subscribe();
+      } catch (err) {
+        console.error('[driver-orders] realtime unavailable, polling fallback active:', err);
+      }
     }
 
     const unsubscribeBus = scope === 'mine' ? onOrderAccepted(refresh) : undefined;
 
     return () => {
       clearInterval(iv);
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
       unsubscribeBus?.();
     };
   }, [refresh, pollMs, scope]);
