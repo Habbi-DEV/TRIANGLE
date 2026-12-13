@@ -1779,7 +1779,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $
 declare
   v_order public.orders%rowtype;
 begin
@@ -1816,7 +1816,7 @@ begin
 
   return pg_catalog.to_jsonb(v_order);
 end;
-$$;
+$;
 
 create or replace function public.cancel_order_by_staff(
   p_order_id bigint,
@@ -1826,7 +1826,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $
 declare
   v_order public.orders%rowtype;
 begin
@@ -1856,7 +1856,7 @@ begin
 
   return pg_catalog.to_jsonb(v_order);
 end;
-$$;
+$;
 
 create or replace function public.cancel_order_by_driver(
   p_order_id bigint,
@@ -1868,7 +1868,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $
 declare
   v_order public.orders%rowtype;
 begin
@@ -1901,7 +1901,7 @@ begin
 
   return pg_catalog.to_jsonb(v_order);
 end;
-$$;
+$;
 
 create or replace function public.delete_order_and_restore_stock(
   p_order_id bigint
@@ -1931,6 +1931,18 @@ begin
     -- was introduced/reliably maintained. Never restock them blindly.
     -- Accept only exact per-product/variant correction-log evidence.
     if v_order.stock_restored_at is null then
+      -- Legacy order lines without product_id cannot be reconciled against
+      -- inventory logs. They may predate stock tracking; do not assume they
+      -- consumed no stock merely because the foreign key is absent.
+      if exists (
+        select 1 from public.order_items
+         where order_id = p_order_id
+           and product_id is null
+      ) then
+        raise exception 'Legacy cancelled order % contains lines without product IDs; manual stock reconciliation is required', p_order_id
+          using errcode = 'P0001';
+      end if;
+
       for r in
         select product_id, variant_id, sum(quantity)::bigint as quantity
           from public.order_items
