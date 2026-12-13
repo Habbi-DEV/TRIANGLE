@@ -30,4 +30,10 @@ jobs:
       - run: npm ci
       - run: node --test tests/final-integration.test.js
       - run: node --test tests/api-protection.test.js tests/schema-api-security.test.js tests/pwa-cache-policy.test.js
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.invalid
       - run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.invalid
