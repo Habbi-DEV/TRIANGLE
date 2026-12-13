@@ -1,0 +1,30 @@
+name: PWA cache policy regression
+
+on:
+  pull_request:
+    paths:
+      - 'vite.config.ts'
+      - 'tests/pwa-cache-policy.test.js'
+      - '.github/workflows/pwa-cache-policy.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'vite.config.ts'
+      - 'tests/pwa-cache-policy.test.js'
+      - '.github/workflows/pwa-cache-policy.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  pwa-cache-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/pwa-cache-policy.test.js
+      - run: npm run build
