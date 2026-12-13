@@ -1031,12 +1031,12 @@ commit;
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211170000_revoke_public_truncate.sql
--- ============================================================================
-
 -- Remove TRUNCATE from public API roles.
 -- TRUNCATE bypasses row-level security, so it must not be granted to
 -- anon/authenticated on existing tables or future public tables.
 -- Keep service_role and owner privileges unchanged.
+-- This applies to future objects created by postgres. Supabase-managed
+-- defaults owned by supabase_admin cannot be changed by the project postgres role.
 
 begin;
 
@@ -1047,14 +1047,11 @@ alter default privileges for role postgres in schema public
   revoke truncate on tables from public, anon, authenticated;
 commit;
 
--- ============================================================================
 -- END SOURCE supabase/migrations/20261211170000_revoke_public_truncate.sql
 -- ============================================================================
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211171000_harden_security_definer_functions.sql
--- ============================================================================
-
 -- Harden SECURITY DEFINER functions and the delivery transition trigger.
 -- All non-system objects are explicitly schema-qualified.
 
@@ -1146,13 +1143,14 @@ grant execute on function public.is_driver() to authenticated, service_role;
 
 -- PostgreSQL grants EXECUTE to PUBLIC by default for newly created functions.
 -- Revoke that global default as well as the explicit schema-level API grants.
+-- Only postgres-owned defaults are mutable here; supabase_admin defaults are
+-- platform-managed and cannot be altered by the project postgres role.
 alter default privileges for role postgres
   revoke execute on functions from public;
 alter default privileges for role postgres in schema public
   revoke execute on functions from anon, authenticated;
 commit;
 
--- ============================================================================
 -- END SOURCE supabase/migrations/20261211171000_harden_security_definer_functions.sql
 -- ============================================================================
 
@@ -1297,8 +1295,6 @@ commit;
 
 -- ============================================================================
 -- BEGIN SOURCE supabase/migrations/20261211200000_revoke_browser_table_writes.sql
--- ============================================================================
-
 -- Browser clients use the server API for every table mutation.
 -- Keep existing SELECT grants (public menu reads and authenticated realtime/profile
 -- reads), but remove direct DML/DDL-adjacent table capabilities from API roles.
@@ -1314,13 +1310,14 @@ revoke insert, update, delete, references, trigger
 revoke all on all sequences in schema public
   from public, anon, authenticated;
 
--- Future tables and sequences created by either schema owner must be closed by
--- default; an intentional public SELECT can be granted explicitly per table.
+-- Future tables and sequences created by postgres must be closed by default;
+-- an intentional public SELECT can be granted explicitly per table.
+-- supabase_admin owns separate platform-managed defaults that postgres cannot alter.
 alter default privileges for role postgres in schema public
   revoke all on tables from public, anon, authenticated;
 alter default privileges for role postgres in schema public
   revoke all on sequences from public, anon, authenticated;
-do $$
+do $
 declare t record;
 begin
   for t in select c.oid, c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') loop
@@ -1333,11 +1330,10 @@ begin
       raise exception 'browser DML privilege remains on public.%', t.relname;
     end if;
   end loop;
-end $$;
+end $;
 
 commit;
 
--- ============================================================================
 -- END SOURCE supabase/migrations/20261211200000_revoke_browser_table_writes.sql
 -- ============================================================================
 
