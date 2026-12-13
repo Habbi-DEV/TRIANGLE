@@ -1,5 +1,6 @@
 import supabase from './_lib/db-client.js';
-import { setCors, requireManager } from './_lib/auth.js';
+import {
+  protectApi,setCors, requireManager } from './_lib/auth.js';
 import { internalError, toId, cleanText, isSafeImageUrl, isValidPrice, audit } from './_lib/validate.js';
 
 const TABLES = { category: 'categories', promotion: 'promotions' };
@@ -8,6 +9,7 @@ const CAT_ALLOW = new Set(['name', 'icon', 'image_url', 'sort_order', 'is_active
 const PROMO_ALLOW = new Set(['image_url', 'sort_order', 'is_active', 'link_product_id']);
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, POST, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
