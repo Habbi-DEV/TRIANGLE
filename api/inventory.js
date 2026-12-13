@@ -1,10 +1,11 @@
 import supabase from './_lib/db-client.js';
 import { setCors, requireManager } from './_lib/auth.js';
-import { internalError, toId, cleanText, audit } from './_lib/validate.js';
+import { protectApi, internalError, toId, cleanText, audit } from './_lib/validate.js';
 
 const REASONS = ['initial', 'restock', 'sale', 'waste', 'correction'];
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, POST, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 

@@ -1,9 +1,10 @@
 import supabase from './_lib/db-client.js';
 import { setCors } from './_lib/auth.js';
-import { internalError, toId, rateLimit } from './_lib/validate.js';
+import { protectApi, internalError, toId, rateLimit  } from './_lib/validate.js';
 
 // GET public (VAPID key only). POST hardened (FIX C3).
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, POST, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
