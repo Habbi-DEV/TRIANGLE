@@ -1816,7 +1816,7 @@ begin
 
   return pg_catalog.to_jsonb(v_order);
 end;
-$;
+$$;
 
 create or replace function public.cancel_order_by_staff(
   p_order_id bigint,
@@ -1856,7 +1856,7 @@ begin
 
   return pg_catalog.to_jsonb(v_order);
 end;
-$;
+$$;
 
 create or replace function public.cancel_order_by_driver(
   p_order_id bigint,
@@ -1901,7 +1901,7 @@ begin
 
   return pg_catalog.to_jsonb(v_order);
 end;
-$;
+$$;
 
 create or replace function public.delete_order_and_restore_stock(
   p_order_id bigint
