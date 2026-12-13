@@ -1,0 +1,59 @@
+name: Order and driver RLS regression
+
+on:
+  push:
+    branches:
+      - "security/restrict-order-and-driver-rls"
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/order-driver-rls-security.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  order-driver-rls:
+    name: PostgreSQL order and driver RLS checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_order_rls_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_order_rls_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Prepare disposable baseline
+        run: |
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/order_driver_rls_baseline.sql
+      - name: Prove baseline RLS weaknesses in disposable database
+        run: |
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_baseline_exploit.test.sql
+      - name: Apply RLS hardening migration
+        run: |
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211180000_restrict_order_driver_rls.sql
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211190000_restrict_profile_updates.sql
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211200000_revoke_browser_table_writes.sql
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261211210000_harden_menu_storage.sql
+      - name: Run RLS regression assertions
+        run: |
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 \
+            psql -h 127.0.0.1 -U postgres -d triangle_order_rls_test -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_security.test.sql

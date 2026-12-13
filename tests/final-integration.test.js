@@ -62,3 +62,27 @@ test('legacy public order reads use a mask that excludes the delivery OTP', () =
   assert.match(source, /maskLegacyOrderForCustomer/);
   assert.match(source, /safeLegacyOrder/);
 });
+
+test('driver online status uses the authenticated server route after profile UPDATE is revoked', () => {
+  const driverApi = readFileSync('api/driver-orders.js', 'utf8');
+  const hook = readFileSync('src/hooks/useDriverOnlineStatus.ts', 'utf8');
+  const profileMigration = readFileSync('supabase/migrations/20261211190000_restrict_profile_updates.sql', 'utf8');
+
+  assert.match(driverApi, /action === 'set_online'/);
+  assert.match(driverApi, /typeof req\.body\?\.is_online !== 'boolean'/);
+  assert.match(driverApi, /\.eq\('id', user\.id\)/);
+  assert.match(hook, /api\('\/api\/driver-orders'/);
+  assert.doesNotMatch(hook, /supabase\.from\('profiles'\)\.update/);
+  assert.match(profileMigration, /revoke update on table public\.profiles from public, anon, authenticated/i);
+  assert.match(profileMigration, /grant update on table public\.profiles to service_role/i);
+});
+
+test('driver feeds do not subscribe to raw order rows or expose secret columns via RLS', () => {
+  const migration = readFileSync('supabase/migrations/20261211180000_restrict_order_driver_rls.sql', 'utf8');
+  const driverHook = readFileSync('src/hooks/useDriverOrders.ts', 'utf8');
+  assert.doesNotMatch(migration, /create policy orders_driver_scope_read/i);
+  assert.match(migration, /delivery_otp\/access_token/);
+  assert.doesNotMatch(driverHook, /\.on\(\s*['"]postgres_changes['"]/);
+  assert.match(driverHook, /order_ready/);
+  assert.ok(driverHook.includes('/api/driver-orders?scope='));
+});
