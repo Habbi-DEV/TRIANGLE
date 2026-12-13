@@ -62,6 +62,23 @@ test('variant GET never exposes stock or hidden variants to public callers', () 
   assert.match(handler, /in_stock: \(stock \?\? 0\) > 0/);
 });
 
+test('all product and variant stock changes use atomic inventory RPCs', () => {
+  assert.match(productsApi, /supabase\.rpc\('set_inventory_stock'/);
+  assert.doesNotMatch(productsApi, /stockDelta|inventory_logs'\)\.insert/);
+  const variantStart = productsApi.indexOf('async function handleProductVariants');
+  const variantEnd = productsApi.indexOf('async function handleProductImages', variantStart);
+  const variantHandler = productsApi.slice(variantStart, variantEnd);
+  assert.match(variantHandler, /stock: 0/);
+  assert.match(variantHandler, /p_variant_id: data\.id, p_target_stock: stockN/);
+  assert.match(variantHandler, /p_variant_id: vid, p_target_stock: targetStock/);
+  const productStart = productsApi.indexOf('if (req.method === \'POST\')', productsApi.indexOf('const PRODUCT_UPDATE_ALLOW'));
+  const productHandler = productsApi.slice(productStart);
+  assert.match(productHandler, /stock: 0, is_available/);
+  assert.match(productHandler, /p_variant_id: null, p_target_stock: stockN/);
+  assert.match(productHandler, /p_variant_id: null, p_target_stock: targetStock/);
+  assert.match(productHandler, /Keep the same lock order as checkout: pack_items first, then products/);
+});
+
 test('only explicitly public products are cached by the customer menu', () => {
   assert.ok(menuPage.includes("fetch('/api/products?public=1')"));
   assert.match(source, /url\.searchParams\.get\('public'\) === '1'/);
