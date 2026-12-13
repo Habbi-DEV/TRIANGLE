@@ -1779,7 +1779,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_order public.orders%rowtype;
 begin
@@ -1826,7 +1826,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_order public.orders%rowtype;
 begin
@@ -1868,7 +1868,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_order public.orders%rowtype;
 begin
