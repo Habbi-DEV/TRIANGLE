@@ -63,3 +63,7 @@
 ## 6. Current status
 
 This checklist is preparatory only. PR #27 remains draft/open/unmerged. No production SQL, schema, order, profile, inventory, Storage object, or Vercel deployment has been changed by this rollout preparation.
+
+### Additional legacy NULL-product cancellation cases — 2026-12-13
+
+A follow-up read-only query enumerated the ambiguous cancelled rows: 24 orders, 31 order-item lines, 38 total units, dated 2026-08-20 through 2026-08-26. The lines retain historical item names and quantities but have `product_id IS NULL`; none has a usable variant reference or pack snapshot. No inventory-log note matching either the historical order ID or the application's displayed order-number convention was found. Therefore these rows cannot be safely classified as restored or not restored from the available database evidence. The delete RPC explicitly blocks all such orders until an operator reconciles them from independent historical records. Do not manually increment stock based only on item names/quantities; do not delete these orders as part of routine cleanup.
