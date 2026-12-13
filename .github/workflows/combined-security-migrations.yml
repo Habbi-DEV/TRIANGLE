@@ -40,11 +40,13 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
-      - name: Fetch exact source branches
+      - name: Fetch pinned security prerequisite commits
         run: |
-          git fetch origin security/restrict-public-order-inserts:refs/remotes/origin/security/restrict-public-order-inserts
-          git fetch origin security/revoke-public-truncate:refs/remotes/origin/security/revoke-public-truncate
-          git fetch origin security/harden-definer-functions:refs/remotes/origin/security/harden-definer-functions
+          # Pin the reviewed source commits so this regression remains reproducible
+          # even if GitHub deletes source branches after their PRs are merged.
+          git fetch --no-tags origin 7c0a55696816fef7433f900d7077cdd4bfb5b9e0
+          git fetch --no-tags origin 68925807697fdeaf0e511399da2b94dd5e2b2639
+          git fetch --no-tags origin 474b1a1e88c45d533c143ba574c647cca84ad448
       - name: Prepare production-shaped disposable baseline
         run: |
           cat > /tmp/combined-prerequisites.sql <<'SQL'
@@ -73,9 +75,9 @@ jobs:
           '
       - name: Apply migrations in timestamp order
         run: |
-          git show refs/remotes/origin/security/restrict-public-order-inserts:supabase/migrations/20261209041700_restrict_public_order_inserts.sql > /tmp/20261209041700.sql
-          git show refs/remotes/origin/security/revoke-public-truncate:supabase/migrations/20261211170000_revoke_public_truncate.sql > /tmp/20261211170000.sql
-          git show refs/remotes/origin/security/harden-definer-functions:supabase/migrations/20261211171000_harden_security_definer_functions.sql > /tmp/20261211171000.sql
+          git show 7c0a55696816fef7433f900d7077cdd4bfb5b9e0:supabase/migrations/20261209041700_restrict_public_order_inserts.sql > /tmp/20261209041700.sql
+          git show 68925807697fdeaf0e511399da2b94dd5e2b2639:supabase/migrations/20261211170000_revoke_public_truncate.sql > /tmp/20261211170000.sql
+          git show 474b1a1e88c45d533c143ba574c647cca84ad448:supabase/migrations/20261211171000_harden_security_definer_functions.sql > /tmp/20261211171000.sql
           docker run --rm --network host -v /tmp:/tmp -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
             for migration in /tmp/20261209041700.sql /tmp/20261211170000.sql /tmp/20261211171000.sql /workspace/supabase/migrations/20261211180000_restrict_order_driver_rls.sql /workspace/supabase/migrations/20261211190000_restrict_profile_updates.sql /workspace/supabase/migrations/20261211200000_revoke_browser_table_writes.sql /workspace/supabase/migrations/20261211210000_harden_menu_storage.sql; do
               echo "=== Applying $migration ==="
