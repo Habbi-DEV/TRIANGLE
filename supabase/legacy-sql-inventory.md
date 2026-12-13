@@ -51,7 +51,7 @@ They must be tested against the production-derived baseline in a disposable data
 
 After the live schema baseline was restored successfully and the full 16-file migration chain passed on disposable PostgreSQL 17, obsolete historical SQL copies were removed from the active working tree. Their prior versions remain recoverable through Git history. The descriptions below document their purpose and provenance; they are not executable instructions.
 
-These are historical scripts moved out of the public web directory. They are retained for provenance, not as a single executable batch:
+Before cleanup, the historical set included the following categories. The script files have now been removed from the working tree; this list is a provenance index only, not an executable batch:
 
 - `migration_v2.sql` through `migration_v9.sql`: earlier product images, sauces, settings, supplements, product relations, promotions, category/settings changes, and order/payment adjustments.
 - `migration_v10_menu_triangle 1.sql`: menu/category/product/promotion seed and data-update statements. It contains DML and is deliberately excluded from a schema-only snapshot.
@@ -67,11 +67,11 @@ The live catalog currently contains many resulting objects from these historical
 
 The following one-off scripts were removed after their schema effects were checked against the live catalog snapshot. Their exact prior contents remain in Git history.
 
-### `supabase-migration-security.sql`
+### `supabase-migration-security.sql` (removed)
 
 This script adds order access tokens and delivery OTP fields, creates `audit_logs`, and adds non-negative price/stock constraints. The corresponding columns, table, and named constraints are present in the live catalog. However, this script is not represented as a distinct tracked migration in the Supabase ledger, so its exact execution time/provenance cannot be established from the ledger alone.
 
-### `fix-admin-access.sql`
+### `fix-admin-access.sql` (removed)
 
 This is primarily a diagnostic/manual admin-access guide. Its conditional block would create a policy named `profiles_select_own`. The live database instead has `profiles_select_own_or_admin`; the exact policy from this file is absent. Treat the file as a historical troubleshooting script, not as part of the canonical schema restore.
 
