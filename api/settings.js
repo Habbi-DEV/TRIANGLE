@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import supabase from './_lib/db-client.js';
 import { setCors, requireAdmin } from './_lib/auth.js';
+import { protectApi } from './_lib/validate.js';
 import { internalError, cleanText, isSafeImageUrl, audit } from './_lib/validate.js';
 
 // Public fields only (FIX H5: SELECT * leaked future secret columns)
@@ -20,6 +21,7 @@ const THEMES = ['system', 'dark', 'light'];
 const IMAGE_FIELDS = ['logo_url', 'light_logo_url', 'dark_logo_url', 'all_category_image_url'];
 
 export default async function handler(req, res) {
+  if (!protectApi(req, res)) return;
   setCors(req, res, 'GET, PUT, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
