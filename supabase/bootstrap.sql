@@ -899,6 +899,18 @@ GRANT SELECT, UPDATE, USAGE ON SEQUENCE public.supplements_id_seq TO service_rol
 GRANT SELECT, UPDATE, USAGE ON SEQUENCE public.tables_id_seq TO anon;
 GRANT SELECT, UPDATE, USAGE ON SEQUENCE public.tables_id_seq TO authenticated;
 GRANT SELECT, UPDATE, USAGE ON SEQUENCE public.tables_id_seq TO service_role;
+-- Preserve the live production ACLs: trigger-only / privileged helpers are not callable by browser roles.
+REVOKE ALL ON FUNCTION public.current_user_role() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.decrement_product_stock() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_staff() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.prevent_self_role_escalation() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.recalc_order_totals() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.restore_order_stock(bigint, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_product_stock_from_variants() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_table_occupancy() FROM PUBLIC, anon, authenticated;
+
 GRANT EXECUTE ON FUNCTION public.current_user_role() TO service_role;
 GRANT EXECUTE ON FUNCTION public.decrement_product_stock() TO service_role;
 GRANT EXECUTE ON FUNCTION public.guard_delivery_transition() TO anon;
