@@ -1,0 +1,65 @@
+# TRIANGLE Production Security Rollout Checklist
+
+**Status:** Preparation only. No production migration has been applied.
+**Target:** Supabase project `fmndrfsmaggkdvhlddlp` / Vercel project `triangle`.
+**Source branch:** `integration/lazy-load-on-security-pwa` (PR #27).
+**Important:** `supabase/schema.sql` is a pre-hardening production snapshot and `supabase/bootstrap.sql` is for a new empty Supabase-compatible database only. **Never run either file against production.** Existing production upgrades must use the reviewed timestamped files in `supabase/migrations/` only.
+
+## 1. Release gates — all required
+
+- [ ] PR #27 and its required ancestors are reviewed and merged in the documented dependency order. Do not merge PR #26 together with PR #27; they are alternative lazy-loading integrations.
+- [ ] Confirm the final production release commit includes the UUID-compatible customer-cancellation RPC and legacy stock-reconciliation guard.
+- [ ] Verify a restorable database backup exists and perform/confirm a restore test. Record the backup/PITR point. Separately record Storage bucket configuration; database backups do not imply that Storage objects are backed up.
+- [ ] Freeze new orders and staff/driver mutations for the migration window. The live database currently has in-flight orders; do not migrate while order writes continue.
+- [ ] Re-run the read-only preflight against production immediately before the window. Confirm the migration ledger and compare live catalog objects with the reviewed production baseline.
+- [ ] Confirm the exact migration list and checksums. Production ledger currently reports only three historical tracked versions; this does not prove that untracked manual SQL was never run.
+- [ ] Confirm a named operator can run post-migration checks and a second operator can observe the customer, staff, and driver workflows.
+
+## 2. Production starting-state facts (read-only audit, 2026-12-13)
+
+- PostgreSQL 17.6; 18 public application tables in the catalog snapshot.
+- Migration ledger contains three historical versions: `20260829160437`, `20260829160458`, `20260829160511`.
+- Browser roles still have broad direct write privileges, TRUNCATE privileges, permissive order policies, and exposed function execution. These remain unapplied security findings.
+- `orders.access_token` is UUID. The customer cancellation RPC therefore uses UUID, not TEXT.
+- 59 products, 7 variants, one available pack, and three pack-component catalog rows. No negative product or variant stock and no orphan pack/product/variant references were found.
+- 233 orders were present at audit time, including active and pending work. Freeze writes and refresh counts before rollout.
+- 65 cancelled orders have a NULL `stock_restored_at` marker. Reconciliation found 36 with exact cancellation correction logs, 28 with no order-item rows, and order 6091 with a matching sale log but no cancellation restore log. The updated delete RPC handles these cases without double-restocking and blocks conflicting/ambiguous histories. Do not bulk-edit historical markers.
+- Existing historical pack order lines have `pack_contents`; the new immutable `pack_components` field is added for future checkout snapshots. Do not infer old pack component quantities from today's editable `pack_items` catalog.
+
+## 3. Migration execution
+
+1. Enter the approved maintenance window and pause order creation, cancellation, stock adjustments, staff-role changes, driver status changes, and order deletion.
+2. Take/verify the restorable backup and save the current migration ledger output.
+3. Re-run read-only schema and data preflight. Stop if the ledger, column types, function signatures, grants, policies, triggers, or bucket metadata differ from the reviewed starting state.
+4. Apply only the 16 timestamped migration files in lexical/timestamp order from `supabase/migrations/`. Do not apply `schema.sql`, `bootstrap.sql`, archived SQL, or old rollback scripts.
+5. After each migration, verify its expected object/signature and confirm the transaction committed. Stop immediately on any unexpected object conflict or failed assertion; do not skip a migration to continue.
+6. Confirm the final database state: browser write/TRUNCATE grants revoked, order/profile/storage policies restricted, SECURITY DEFINER functions hardened, required service-role RPCs present, stock/checkout/cancel/delete paths atomic, delivery OTP protections active, role transitions protected, and dine-in occupancy trigger state correct.
+7. Deploy the matching application release from the reviewed merged commit while the maintenance window remains active. Do not deploy a frontend/backend revision that assumes RPCs or columns not yet present.
+8. Run the smoke tests below. Resume traffic only after all critical tests pass.
+
+## 4. Required smoke tests
+
+- Anonymous customer: browse public menu and images; cannot directly write orders, order items, profiles, or Storage objects.
+- Customer checkout: create an order through the server API; stock decrements exactly once; order and items commit atomically.
+- Customer cancellation: valid UUID access token and in-window pending order succeeds; wrong token and expired window fail without changing stock/state.
+- Staff: manager/cashier/kitchen access follows the intended role boundaries; direct browser writes remain denied; staff cancellation and inventory adjustment use atomic server RPCs.
+- Driver: sees only available/assigned delivery work; cannot read another customer's private order details; online status uses the authenticated API action; valid driver cancellation restores stock once.
+- Legacy deletion: a cancelled order with exact restore logs is not restocked twice; an empty cancelled order changes no stock; a sale-only legacy order restores once; ambiguous/conflicting evidence blocks deletion.
+- Completed order deletion does not restock fulfilled sales.
+- Pack checkout: immutable component snapshot is stored for new orders; concurrent stock reservation cannot oversell; legacy NULL snapshots are not reconstructed from mutable catalog data.
+- Dine-in: table occupancy changes once and remains consistent through status transitions/cancellation.
+- Push notifications: only approved push-provider endpoints are accepted.
+- Menu image upload: WebP/GIF rules and size limit are enforced; public read remains available.
+- PWA: public menu assets cache as designed; private API responses are not cached.
+
+## 5. Stop / rollback rules
+
+- Stop the rollout on any failed migration, unexpected catalog drift, stock mismatch, failed role boundary, or smoke-test regression.
+- Do not automatically reverse stock changes, mark historical orders as restored, or replay cancellation functions during rollback.
+- Do not restore broad browser grants as a quick fix. If the new app release must be rolled back, keep the database restrictions in place and use a compatible previous server release or a reviewed forward fix.
+- Restore the database only under the approved recovery plan, after assessing data written since the backup. Coordinate database restore and application deployment; they are not independent.
+- Record exact commit, migration versions, backup point, operator, test outcomes, and any follow-up issue.
+
+## 6. Current status
+
+This checklist is preparatory only. PR #27 remains draft/open/unmerged. No production SQL, schema, order, profile, inventory, Storage object, or Vercel deployment has been changed by this rollout preparation.
