@@ -6,6 +6,7 @@ on:
       - "security/restrict-order-and-driver-rls"
       - "security/harden-definer-functions"
       - "integration/rls-on-final-security-pwa"
+      - "integration/lazy-load-on-security-pwa"
   pull_request:
     paths:
       - "supabase/migrations/**"
