@@ -50,6 +50,18 @@ test('private API responses and manager product data use NetworkOnly', () => {
   assert.match(source, /url\.searchParams\.get\('schema'\) === '1'/);
 });
 
+test('variant GET never exposes stock or hidden variants to public callers', () => {
+  const start = productsApi.indexOf('async function handleProductVariants');
+  const end = productsApi.indexOf('async function handleProductImages', start);
+  const handler = productsApi.slice(start, end);
+  assert.match(handler, /const isStaffCall = !!req\.headers\.authorization/);
+  assert.match(handler, /if \(isStaffCall && !\(await requireManager\(req, res\)\)\) return;/);
+  assert.match(handler, /if \(isStaffCall\) return res\.status\(200\)\.json\(data \|\| \[\]\)/);
+  assert.match(handler, /\.filter\(\(variant\) => variant\.is_available\)/);
+  assert.match(handler, /const \{ stock, \.\.\.publicVariant \} = variant/);
+  assert.match(handler, /in_stock: \(stock \?\? 0\) > 0/);
+});
+
 test('only explicitly public products are cached by the customer menu', () => {
   assert.ok(menuPage.includes("fetch('/api/products?public=1')"));
   assert.match(source, /url\.searchParams\.get\('public'\) === '1'/);
