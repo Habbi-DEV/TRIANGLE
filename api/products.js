@@ -1,7 +1,6 @@
 import supabase from './_lib/db-client.js';
-import {
-  protectApi,setCors, requireManager } from './_lib/auth.js';
-import { internalError, toId, cleanText, isSafeImageUrl, isValidPrice, rateLimit, audit } from './_lib/validate.js';
+import { setCors, requireManager } from './_lib/auth.js';
+import { protectApi, internalError, toId, cleanText, isSafeImageUrl, isValidPrice, rateLimit, audit } from './_lib/validate.js';
 
 async function syncProductSupplements(productId, supplementIds) {
   const { error: delErr } = await supabase.from('product_supplements').delete().eq('product_id', productId);
