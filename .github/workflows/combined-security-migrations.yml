@@ -18,11 +18,11 @@ permissions:
 
 jobs:
   combined-postgres16:
-    name: Apply PR 6-9 plus profile-write migration sequentially on PostgreSQL 16
+    name: Apply PR 6-9 plus profile-write migration sequentially on PostgreSQL 17
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -69,7 +69,7 @@ jobs:
           create or replace function public.sync_table_occupancy() returns trigger language plpgsql as $$ begin return new; end $$;
           create or replace function public.guard_delivery_transition() returns trigger language plpgsql as $$ begin return new; end $$;
           SQL
-          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -v /tmp:/tmp -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -v /tmp:/tmp -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/order_driver_rls_baseline.sql
             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f /tmp/combined-prerequisites.sql
           '
@@ -78,7 +78,7 @@ jobs:
           git show 7c0a55696816fef7433f900d7077cdd4bfb5b9e0:supabase/migrations/20261209041700_restrict_public_order_inserts.sql > /tmp/20261209041700.sql
           git show 68925807697fdeaf0e511399da2b94dd5e2b2639:supabase/migrations/20261211170000_revoke_public_truncate.sql > /tmp/20261211170000.sql
           git show 474b1a1e88c45d533c143ba574c647cca84ad448:supabase/migrations/20261211171000_harden_security_definer_functions.sql > /tmp/20261211171000.sql
-          docker run --rm --network host -v /tmp:/tmp -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
+          docker run --rm --network host -v /tmp:/tmp -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
             for migration in /tmp/20261209041700.sql /tmp/20261211170000.sql /tmp/20261211171000.sql /workspace/supabase/migrations/20261211180000_restrict_order_driver_rls.sql /workspace/supabase/migrations/20261211190000_restrict_profile_updates.sql /workspace/supabase/migrations/20261211200000_revoke_browser_table_writes.sql /workspace/supabase/migrations/20261211210000_harden_menu_storage.sql; do
               echo "=== Applying $migration ==="
               psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f "$migration"
@@ -86,10 +86,10 @@ jobs:
           '
       - name: Run final RLS regression suite
         run: |
-          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_security.test.sql
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_security.test.sql
       - name: Verify combined ACL and function hardening
         run: |
-          docker run --rm --network host -e PGPASSWORD=postgres postgres:16 psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
             if has_table_privilege('anon','public.orders','INSERT') or has_table_privilege('authenticated','public.orders','INSERT') then raise exception 'PR6/PR9 order INSERT privilege remains'; end if;
