@@ -42,13 +42,10 @@ jobs:
       - name: Prepare Supabase-managed prerequisites
         run: |
           docker run -i --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 <<'SQL'
-          do $
-          begin
-            if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
-            if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
-            if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if;
-            if not exists (select 1 from pg_roles where rolname='supabase_admin') then create role supabase_admin nologin; end if;
-          end $block$;
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          CREATE ROLE supabase_admin NOLOGIN;
           create schema auth;
           create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb not null default '{}'::jsonb);
           create or replace function auth.uid() returns uuid language sql stable as $function$
