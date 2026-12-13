@@ -76,3 +76,13 @@ test('driver online status uses the authenticated server route after profile UPD
   assert.match(profileMigration, /revoke update on table public\.profiles from public, anon, authenticated/i);
   assert.match(profileMigration, /grant update on table public\.profiles to service_role/i);
 });
+
+test('driver feeds do not subscribe to raw order rows or expose secret columns via RLS', () => {
+  const migration = readFileSync('supabase/migrations/20261211180000_restrict_order_driver_rls.sql', 'utf8');
+  const driverHook = readFileSync('src/hooks/useDriverOrders.ts', 'utf8');
+  assert.doesNotMatch(migration, /create policy orders_driver_scope_read/i);
+  assert.match(migration, /delivery_otp\/access_token/);
+  assert.doesNotMatch(driverHook, /postgres_changes/);
+  assert.match(driverHook, /order_ready/);
+  assert.ok(driverHook.includes('/api/driver-orders?scope='));
+});
