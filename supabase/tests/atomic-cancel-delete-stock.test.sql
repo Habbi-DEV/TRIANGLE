@@ -27,7 +27,7 @@ create table public.orders (
   order_type text not null default 'takeaway',
   delivery_status text,
   driver_id uuid,
-  access_token text,
+  access_token uuid,
   created_at timestamptz not null default now(),
   cancel_reason text,
   cancelled_by text,
@@ -51,9 +51,9 @@ for each row execute function public.decrement_product_stock();
 
 insert into public.products(id,stock) values (1,100);
 insert into public.orders(id,status,access_token) values
- (1,'pending','customer-secret'),
- (2,'pending','valid-secret'),
- (3,'pending','expired-secret'),
+ (1,'pending','11111111-1111-4111-8111-111111111111'),
+ (2,'pending','22222222-2222-4222-8222-222222222222'),
+ (3,'pending','33333333-3333-4333-8333-333333333333'),
  (4,'preparing',null),
  (6,'pending',null),
  (7,'completed',null),
@@ -66,7 +66,7 @@ insert into public.order_items(order_id,product_id,quantity) values (1,1,2);
 do $test$
 declare result jsonb;
 begin
-  result := public.cancel_order_by_customer(1,'customer-secret','Customer changed mind');
+  result := public.cancel_order_by_customer(1,'11111111-1111-4111-8111-111111111111','Customer changed mind');
   if result->>'status' <> 'cancelled' then raise exception 'customer order status not cancelled'; end if;
   if (select stock from public.products where id=1) <> 100 then raise exception 'customer stock not restored'; end if;
   if (select stock_restored_at from public.orders where id=1) is null then raise exception 'customer restore claim missing'; end if;
@@ -76,7 +76,7 @@ end $test$;
 do $test$
 begin
   begin
-    perform public.cancel_order_by_customer(2,'wrong-token','test');
+    perform public.cancel_order_by_customer(2,'99999999-9999-4999-8999-999999999999','test');
     raise exception 'expected customer token rejection';
   exception when insufficient_privilege then null;
   end;
@@ -88,7 +88,7 @@ update public.orders set created_at=now()-interval '6 minutes' where id=3;
 do $test$
 begin
   begin
-    perform public.cancel_order_by_customer(3,'expired-secret','test');
+    perform public.cancel_order_by_customer(3,'33333333-3333-4333-8333-333333333333','test');
     raise exception 'expected expired window rejection';
   exception when sqlstate 'P0001' then null;
   end;
