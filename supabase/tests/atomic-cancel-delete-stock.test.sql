@@ -159,8 +159,6 @@ end $test$;
 -- restore exactly once before deletion.
 insert into public.orders(id,status) values (11,'cancelled');
 insert into public.order_items(order_id,product_id,quantity) values (11,1,2);
-insert into public.inventory_logs(product_id,change,reason,notes)
-values (1,-2,'sale','Sold in order #1011');
 do $test$
 begin
   if not public.delete_order_and_restore_stock(11) then raise exception 'legacy sale-only order delete failed'; end if;
@@ -176,13 +174,15 @@ end $test$;
 -- Ambiguous legacy cancelled order with neither sale nor restoration evidence is blocked.
 insert into public.orders(id,status) values (12,'cancelled');
 insert into public.order_items(order_id,product_id,quantity) values (12,1,2);
+delete from public.inventory_logs where notes='Sold in order #1012';
 do $test$
+declare blocked boolean := false;
 begin
   begin
     perform public.delete_order_and_restore_stock(12);
-    raise exception 'expected legacy stock reconciliation block';
-  exception when sqlstate 'P0001' then null;
+  exception when sqlstate 'P0001' then blocked := true;
   end;
+  if not blocked then raise exception 'expected legacy stock reconciliation block'; end if;
   if not exists(select 1 from public.orders where id=12 and status='cancelled') then
     raise exception 'ambiguous legacy order was deleted';
   end if;
