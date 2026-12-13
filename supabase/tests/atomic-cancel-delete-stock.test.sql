@@ -155,17 +155,35 @@ begin
   if (select stock from public.products where id=1) <> 94 then raise exception 'empty legacy order changed stock'; end if;
 end $test$;
 
--- Legacy cancelled order with item rows but no matching restoration log is blocked.
+-- Legacy cancelled order with a sale log but no cancellation restore log:
+-- restore exactly once before deletion.
 insert into public.orders(id,status) values (11,'cancelled');
 insert into public.order_items(order_id,product_id,quantity) values (11,1,2);
+insert into public.inventory_logs(product_id,change,reason,notes)
+values (1,-2,'sale','Sold in order #1011');
+do $test$
+begin
+  if not public.delete_order_and_restore_stock(11) then raise exception 'legacy sale-only order delete failed'; end if;
+  if exists(select 1 from public.orders where id=11) then raise exception 'legacy sale-only order was not deleted'; end if;
+  if (select stock from public.products where id=1) <> 94 then
+    raise exception 'legacy sale-only order stock was not restored exactly once';
+  end if;
+  if not exists(select 1 from public.inventory_logs where product_id=1 and change=2 and reason='correction' and notes like 'Order #1011 deleted by admin%') then
+    raise exception 'legacy sale-only restoration log missing';
+  end if;
+end $test$;
+
+-- Ambiguous legacy cancelled order with neither sale nor restoration evidence is blocked.
+insert into public.orders(id,status) values (12,'cancelled');
+insert into public.order_items(order_id,product_id,quantity) values (12,1,2);
 do $test$
 begin
   begin
-    perform public.delete_order_and_restore_stock(11);
+    perform public.delete_order_and_restore_stock(12);
     raise exception 'expected legacy stock reconciliation block';
   exception when sqlstate 'P0001' then null;
   end;
-  if not exists(select 1 from public.orders where id=11 and status='cancelled') then
+  if not exists(select 1 from public.orders where id=12 and status='cancelled') then
     raise exception 'ambiguous legacy order was deleted';
   end if;
   if (select stock from public.products where id=1) <> 92 then
