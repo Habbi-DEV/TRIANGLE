@@ -6,7 +6,7 @@ Purpose: distinguish the current live schema from historical/manual SQL scripts 
 
 ## Canonical schema snapshot
 
-- `supabase/schema-production-baseline.sql` is generated from read-only PostgreSQL catalog inspection of the live Supabase project.
+- `supabase/schema.sql` is generated from read-only PostgreSQL catalog inspection of the live Supabase project.
 - It contains the current **schema state**, not the history of how the database reached that state.
 - It includes 18 public tables, 7 public enum types, 14 identity sequences, constraints, indexes, 14 public functions, 17 triggers, RLS policies, current grants/default privileges, and the `menu-images` bucket metadata/storage policies.
 - It contains no application rows, users, orders, products, storage objects, credentials, or secrets.
