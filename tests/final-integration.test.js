@@ -82,7 +82,7 @@ test('driver feeds do not subscribe to raw order rows or expose secret columns v
   const driverHook = readFileSync('src/hooks/useDriverOrders.ts', 'utf8');
   assert.doesNotMatch(migration, /create policy orders_driver_scope_read/i);
   assert.match(migration, /delivery_otp\/access_token/);
-  assert.doesNotMatch(driverHook, /\\.on\\(\\s*['\"]postgres_changes['\"]/);
+  assert.doesNotMatch(driverHook, /\.on\(\s*['"]postgres_changes['"]/);
   assert.match(driverHook, /order_ready/);
   assert.ok(driverHook.includes('/api/driver-orders?scope='));
 });
