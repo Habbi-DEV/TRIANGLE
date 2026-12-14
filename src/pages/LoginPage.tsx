@@ -11,7 +11,7 @@ import AppLogo from '../components/AppLogo';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { user, role, loading } = useAuth();
+  const { user, role, roleError, loading } = useAuth();
   const { t } = useLang();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,8 +40,8 @@ export default function LoginPage() {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
       setError(error.message);
-      setBusy(false);
     }
+    setBusy(false);
     // No navigate() here on success — the effect above takes over once
     // AuthContext has resolved the signed-in user's role, and routes
     // delivery_driver accounts to /driver instead of /admin.
@@ -59,6 +59,35 @@ export default function LoginPage() {
       setGoogleBusy(false);
     }
   };
+
+  // A successful login with the default pending role must not leave the
+  // user staring at the sign-in form. Show the approval state here directly.
+  if (user && !loading && role === 'pending') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-6 text-center text-white">
+        <div className="max-w-sm">
+          <AppLogo className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-2xl" />
+          <h1 className="font-display text-xl font-bold">Compte en attente d'approbation</h1>
+          <p className="mt-2 text-sm text-zinc-400">Votre connexion a réussi. Un administrateur doit attribuer un rôle à votre compte avant l'accès au tableau de bord.</p>
+          <p className="mt-2 text-sm text-zinc-400">تم تسجيل الدخول بنجاح. حسابك ينتظر موافقة المسؤول وتحديد الصلاحية.</p>
+          <a href="/" className="mt-6 inline-block text-sm font-semibold text-orange-400">Retour au menu / العودة إلى القائمة</a>
+        </div>
+      </div>
+    );
+  }
+
+  if (user && !loading && roleError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-6 text-center text-white">
+        <div className="max-w-sm">
+          <h1 className="font-display text-xl font-bold">Impossible de charger votre rôle</h1>
+          <p className="mt-2 text-sm text-zinc-400">La connexion a réussi, mais le profil n'a pas pu être lu.</p>
+          <p className="mt-2 text-xs text-red-400">{roleError}</p>
+          <button onClick={() => window.location.reload()} className="mt-5 rounded-xl bg-brand-500 px-4 py-2 text-sm font-bold text-white">Réessayer / إعادة المحاولة</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid min-h-screen bg-white lg:grid-cols-2 dark:bg-zinc-950">
