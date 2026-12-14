@@ -112,3 +112,18 @@ Vercel project environment metadata (queried without decrypting any values) show
 - Live Supabase advisor currently reports the production catalog still has the anonymous EXECUTE warning for `public.is_driver()` and mutable search_path warning for `public.guard_delivery_transition()`; the pending PR migration chain is designed to fix these. It also reports leaked-password protection disabled and RLS initplan/multiple-permissive-policy performance warnings. Re-run advisors after the approved migration rollout; evaluate the Auth setting separately. No production changes were made.
 - Production migration ledger still shows only the three historical 2026-08-29 security versions. This reinforces that PR #27's pending timestamped migrations have not been applied to production; do not infer migration completion from the Preview build.
 - A new isolated Supabase project was quoted at **$0/month** by the connected project-cost endpoint. No project was created. Supabase requires the owner to choose the destination organization before project creation; do not create a paid branch.
+
+## Preview isolation and exact-head recheck — 2026-12-14
+
+This addendum supersedes the earlier Preview-environment status recorded above; that earlier finding described the environment before the Preview variables were isolated.
+
+- PR #27 exact head: `f7c14a7c0752f6a2757030d9365b9bb5280873e8`; PR remains open, Draft, and unmerged.
+- The Vercel Preview deployment `triangle-9xbakmw4u-shopnows-projects.vercel.app` is `READY` and its Git metadata matches that exact commit and branch `integration/lazy-load-on-security-pwa`.
+- All 8 GitHub Actions workflows queried for that exact commit completed with conclusion `success`.
+- Preview URL and publishable/anon keys now target the isolated QA Supabase project `murjfwmddsgksqpmjasx`; Production environment variables were not changed.
+- Important limitation: Preview's `SUPABASE_SERVICE_ROLE_KEY` is intentionally set to the QA anon key as a fail-closed placeholder because the service-role secret was not available through the connected read-only key interface. Privileged server-side workflows that require service-role access are therefore not validated and may fail under RLS. Do not treat this Preview as ready for authenticated customer/staff/driver end-to-end tests until a genuine QA service-role secret is configured securely.
+- No Preview share/bypass link was created. Deployment protection remains enabled.
+- QA database is healthy and contains the baseline plus the 16 migration chain. QA checks confirmed 18 public tables with RLS enabled, 29 public RLS policies, and no direct browser-role table write grants. These QA results do not prove the production rollout is safe without a fresh production preflight.
+- Production remains untouched. Its migration ledger still reports only the three historical versions; compare every pending migration's expected preconditions and effects with the live production catalog before scheduling any rollout. Never replay the baseline or bootstrap on production.
+
+**Updated decision: HOLD merge and production rollout.** CI and exact-commit Preview deployment are verified, but privileged Preview workflows and authenticated customer/staff/driver smoke tests remain blocked by the missing QA service-role credential. Production backup/restore verification, fresh catalog comparison, maintenance window, and explicit production authorization are also still required.
