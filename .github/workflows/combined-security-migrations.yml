@@ -192,7 +192,7 @@ jobs:
 
 
   full-production-baseline-migration-chain:
-    name: Restore live baseline and apply all 16 pending migrations
+    name: Restore live baseline and apply all pending migrations
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -264,7 +264,7 @@ jobs:
               psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f "$migration"
               count=$((count + 1))
             done
-            test "$count" -eq 16
+            test "$count" -eq 17
             echo "Successfully applied $count timestamp-ordered migrations."
           '
       - name: Verify final security and lifecycle invariants
