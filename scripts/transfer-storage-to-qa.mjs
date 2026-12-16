@@ -181,6 +181,16 @@ async function main() {
       throw new Error('Final QA inventory mismatch for ' + sourceFile.path +
         '. Rerun apply to safely resume after reviewing the error.');
     }
+    const [sourceBytes, qaBytes] = await Promise.all([
+      downloadBytes(source.storage, sourceFile.path, 'Final Production verification'),
+      downloadBytes(qa.storage, sourceFile.path, 'Final QA verification'),
+    ]);
+    if (sourceBytes.length !== sourceFile.size || qaBytes.length !== sourceBytes.length ||
+        sha256(qaBytes) !== sha256(sourceBytes)) {
+      throw new Error('Final SHA-256 verification failed for ' + sourceFile.path +
+        '. Rerun apply to safely resume after reviewing the error.');
+    }
+    console.log('FINAL SHA-256 VERIFIED ' + sourceFile.path);
   }
 
   console.log('TRANSFER VERIFIED: ' + sourceFiles.length + ' objects, ' + totalBytes +
