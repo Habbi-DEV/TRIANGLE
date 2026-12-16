@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test"
+    "test:storage-transfer": "node --test tests/storage-transfer-resume.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.99.1",
