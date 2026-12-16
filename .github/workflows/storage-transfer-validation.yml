@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "scripts/transfer-storage-to-qa.mjs"
+      - "scripts/storage-transfer-core.mjs"
+      - "tests/storage-transfer-resume.test.mjs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/storage-transfer-validation.yml"
@@ -34,7 +36,13 @@ jobs:
         run: npm ci
 
       - name: Check transfer script syntax
-        run: node --check scripts/transfer-storage-to-qa.mjs
+        run: |
+          node --check scripts/transfer-storage-to-qa.mjs
+          node --check scripts/storage-transfer-core.mjs
+          node --check tests/storage-transfer-resume.test.mjs
+
+      - name: Test resumable transfer behavior
+        run: npm test
 
       - name: Build project
         run: npm run build
