@@ -1,0 +1,31 @@
+name: Lazy loading security integration
+on:
+  pull_request:
+    paths:
+      - "src/App.tsx"
+      - "src/components/StaffAuthLayout.tsx"
+      - "src/components/customer/**"
+      - "src/lib/api.ts"
+      - "src/lib/customerApi.ts"
+      - "src/pages/MenuPage.tsx"
+      - "tests/lazy-loading-integration.test.js"
+      - ".github/workflows/lazy-loading-security-integration.yml"
+  push:
+    branches:
+      - "integration/lazy-load-on-security-pwa"
+permissions:
+  contents: read
+jobs:
+  lazy-load-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify lazy loading and public customer API isolation
+        run: node --test tests/lazy-loading-integration.test.js
+      - name: Build production bundle
+        run: npm run build

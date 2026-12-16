@@ -4,7 +4,7 @@ begin;
 
 create or replace function public.cancel_order_by_customer(
   p_order_id bigint,
-  p_access_token text,
+  p_access_token uuid,
   p_cancel_reason text
 )
 returns jsonb
@@ -142,9 +142,12 @@ returns boolean
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $delete_guard$
 declare
   v_order public.orders%rowtype;
+  r record;
+  v_logged_qty bigint;
+  v_sold_qty bigint;
 begin
   select * into v_order
     from public.orders
@@ -155,9 +158,90 @@ begin
     return false;
   end if;
 
-  -- Completed orders represent fulfilled sales and must not be restocked.
-  -- Pending/in-progress/cancelled rows are restored idempotently before deletion.
-  if v_order.status::text <> 'completed' then
+  if v_order.status::text = 'cancelled' then
+    -- Legacy cancelled rows may have been restocked before stock_restored_at
+    -- was introduced/reliably maintained. Never restock them blindly.
+    -- Accept only exact per-product/variant correction-log evidence.
+    if v_order.stock_restored_at is null then
+      -- Legacy order lines without product_id cannot be reconciled against
+      -- inventory logs. They may predate stock tracking; do not assume they
+      -- consumed no stock merely because the foreign key is absent.
+      if exists (
+        select 1 from public.order_items
+         where order_id = p_order_id
+           and product_id is null
+      ) then
+        raise exception 'Legacy cancelled order % contains lines without product IDs; manual stock reconciliation is required', p_order_id
+          using errcode = 'P0001';
+      end if;
+
+      for r in
+        select product_id, variant_id, sum(quantity)::bigint as quantity
+          from public.order_items
+         where order_id = p_order_id
+           and product_id is not null
+         group by product_id, variant_id
+      loop
+        select coalesce(sum(il.change), 0)::bigint
+          into v_logged_qty
+          from public.inventory_logs il
+         where il.product_id = r.product_id
+           and il.variant_id is not distinct from r.variant_id
+           and il.reason::text = 'correction'
+           and il.notes like 'Order #' || (1000 + p_order_id)::text || ' cancelled%';
+
+        if v_logged_qty = r.quantity then
+          -- Exact historical cancellation correction proves this line was restored.
+          null;
+        elsif v_logged_qty = 0 then
+          -- A matching sale log with no cancellation correction proves the stock
+          -- decrement occurred and no cancellation restore was recorded.
+          select coalesce(sum(il.change), 0)::bigint
+            into v_sold_qty
+            from public.inventory_logs il
+           where il.product_id = r.product_id
+             and il.variant_id is not distinct from r.variant_id
+             and il.reason::text = 'sale'
+             and il.notes = 'Sold in order #' || (1000 + p_order_id)::text;
+
+          if v_sold_qty = -r.quantity then
+            if r.variant_id is not null then
+              update public.product_variants
+                 set stock = stock + r.quantity
+               where id = r.variant_id;
+            else
+              update public.products
+                 set stock = stock + r.quantity
+               where id = r.product_id;
+            end if;
+
+            insert into public.inventory_logs(product_id, variant_id, change, reason, notes)
+            values (
+              r.product_id,
+              r.variant_id,
+              r.quantity,
+              'correction',
+              'Order #' || (1000 + p_order_id) || ' deleted by admin — legacy cancellation stock restored'
+            );
+          else
+            raise exception 'Legacy cancelled order % requires stock reconciliation before deletion', p_order_id
+              using errcode = 'P0001';
+          end if;
+        else
+          raise exception 'Legacy cancelled order % has partial or conflicting stock logs', p_order_id
+            using errcode = 'P0001';
+        end if;
+      end loop;
+
+      -- No item rows means there is no stock to restore. Exact log matches
+      -- above mean stock was already restored. In both cases, claim it once.
+      update public.orders
+         set stock_restored_at = pg_catalog.now()
+       where id = p_order_id
+         and stock_restored_at is null;
+    end if;
+  elsif v_order.status::text <> 'completed' then
+    -- Pending/in-progress rows are restored idempotently before deletion.
     perform public.restore_order_stock(
       p_order_id,
       'Order #' || (1000 + p_order_id) || ' deleted by admin — stock restored'
@@ -169,9 +253,9 @@ begin
 
   return true;
 end;
-$$;
+$delete_guard$;
 
-revoke execute on function public.cancel_order_by_customer(bigint,text,text)
+revoke execute on function public.cancel_order_by_customer(bigint,uuid,text)
   from public, anon, authenticated;
 revoke execute on function public.cancel_order_by_staff(bigint,text)
   from public, anon, authenticated;
@@ -180,7 +264,7 @@ revoke execute on function public.cancel_order_by_driver(bigint,uuid,text,text)
 revoke execute on function public.delete_order_and_restore_stock(bigint)
   from public, anon, authenticated;
 
-grant execute on function public.cancel_order_by_customer(bigint,text,text) to service_role;
+grant execute on function public.cancel_order_by_customer(bigint,uuid,text) to service_role;
 grant execute on function public.cancel_order_by_staff(bigint,text) to service_role;
 grant execute on function public.cancel_order_by_driver(bigint,uuid,text,text) to service_role;
 grant execute on function public.delete_order_and_restore_stock(bigint) to service_role;

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, ChevronRight, Map, MapPin, Minus, Plus, ShoppingBag, Trash2, X, Zap } from 'lucide-react';
 import { useCartStore, selectSubtotal } from '../../stores/cartStore';
-import { api } from '../../lib/api';
+import { publicApi } from '../../lib/customerApi';
 import { money } from '../../lib/format';
 import { useSettings } from '../../lib/settings';
 import { useLang } from '../../lib/i18n';
@@ -165,7 +165,7 @@ export default function CartSheet({ open, onClose, onPlaced, onRollback }: Props
     setServerError('');
 
     try {
-      const real = await api<Order>('/api/orders', {
+      const real = await publicApi<Order>('/api/orders', {
         method: 'POST',
         body: JSON.stringify({
           order_type: orderType,

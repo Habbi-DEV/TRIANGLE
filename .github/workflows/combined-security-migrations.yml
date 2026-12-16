@@ -6,10 +6,12 @@ on:
       - "security/restrict-order-and-driver-rls"
       - "security/harden-definer-functions"
       - "integration/rls-on-final-security-pwa"
+      - "integration/lazy-load-on-security-pwa"
   pull_request:
     paths:
       - "supabase/migrations/**"
       - "supabase/tests/**"
+      - "supabase/schema.sql"
       - ".github/workflows/combined-security-migrations.yml"
   workflow_dispatch:
 
@@ -17,12 +19,94 @@ permissions:
   contents: read
 
 jobs:
-  combined-postgres16:
-    name: Apply PR 6-9 plus profile-write migration sequentially on PostgreSQL 16
+  restore-production-baseline:
+    name: Restore production catalog snapshot on PostgreSQL 17
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_schema_baseline
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_schema_baseline"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Prepare Supabase-managed prerequisites
+        run: |
+          cat > /tmp/schema-prerequisites.sql <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          CREATE ROLE supabase_admin NOLOGIN;
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (
+            id uuid primary key,
+            email text,
+            raw_user_meta_data jsonb not null default '{}'::jsonb
+          );
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $function$
+            SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $function$;
+          CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $function$
+            SELECT coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user)
+          $function$;
+          CREATE SCHEMA storage;
+          CREATE TABLE storage.buckets (
+            id text primary key,
+            name text not null,
+            public boolean not null default false,
+            file_size_limit bigint,
+            allowed_mime_types text[]
+          );
+          CREATE TABLE storage.objects (
+            id uuid primary key default gen_random_uuid(),
+            bucket_id text references storage.buckets(id),
+            name text not null
+          );
+          ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+          SQL
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 -f /tmp/schema-prerequisites.sql
+          '
+      - name: Restore production-derived schema snapshot
+        run: |
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 -f supabase/schema.sql
+          '
+      - name: Verify restored object inventory
+        run: |
+          cat > /tmp/schema-verify.sql <<'SQL'
+          DO $block$
+          BEGIN
+            IF (SELECT count(*) FROM pg_tables WHERE schemaname='public') <> 18 THEN RAISE EXCEPTION 'Expected 18 public tables'; END IF;
+            IF (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typtype='e') <> 7 THEN RAISE EXCEPTION 'Expected 7 public enum types'; END IF;
+            IF (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='S') <> 14 THEN RAISE EXCEPTION 'Expected 14 public identity sequences'; END IF;
+            IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prokind='f') <> 14 THEN RAISE EXCEPTION 'Expected 14 public functions'; END IF;
+            IF (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal) <> 17 THEN RAISE EXCEPTION 'Expected 17 public triggers'; END IF;
+            IF (SELECT count(*) FROM pg_policies WHERE schemaname='public') <> 37 THEN RAISE EXCEPTION 'Expected 37 public RLS policies'; END IF;
+            IF (SELECT count(*) FROM pg_policies WHERE schemaname='storage' AND tablename='objects') <> 4 THEN RAISE EXCEPTION 'Expected 4 menu storage policies'; END IF;
+          END
+          $block$;
+          SQL
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_schema_baseline -v ON_ERROR_STOP=1 -f /tmp/schema-verify.sql
+          '
+
+  combined-postgres16:
+    name: Apply PR 6-9 plus profile-write migration sequentially on PostgreSQL 17
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -69,7 +153,7 @@ jobs:
           create or replace function public.sync_table_occupancy() returns trigger language plpgsql as $$ begin return new; end $$;
           create or replace function public.guard_delivery_transition() returns trigger language plpgsql as $$ begin return new; end $$;
           SQL
-          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -v /tmp:/tmp -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -v /tmp:/tmp -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/order_driver_rls_baseline.sql
             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f /tmp/combined-prerequisites.sql
           '
@@ -78,7 +162,7 @@ jobs:
           git show 7c0a55696816fef7433f900d7077cdd4bfb5b9e0:supabase/migrations/20261209041700_restrict_public_order_inserts.sql > /tmp/20261209041700.sql
           git show 68925807697fdeaf0e511399da2b94dd5e2b2639:supabase/migrations/20261211170000_revoke_public_truncate.sql > /tmp/20261211170000.sql
           git show 474b1a1e88c45d533c143ba574c647cca84ad448:supabase/migrations/20261211171000_harden_security_definer_functions.sql > /tmp/20261211171000.sql
-          docker run --rm --network host -v /tmp:/tmp -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16 sh -ec '
+          docker run --rm --network host -v /tmp:/tmp -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
             for migration in /tmp/20261209041700.sql /tmp/20261211170000.sql /tmp/20261211171000.sql /workspace/supabase/migrations/20261211180000_restrict_order_driver_rls.sql /workspace/supabase/migrations/20261211190000_restrict_profile_updates.sql /workspace/supabase/migrations/20261211200000_revoke_browser_table_writes.sql /workspace/supabase/migrations/20261211210000_harden_menu_storage.sql; do
               echo "=== Applying $migration ==="
               psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f "$migration"
@@ -86,10 +170,10 @@ jobs:
           '
       - name: Run final RLS regression suite
         run: |
-          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:16             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_security.test.sql
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17             psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 -f supabase/tests/order_driver_rls_security.test.sql
       - name: Verify combined ACL and function hardening
         run: |
-          docker run --rm --network host -e PGPASSWORD=postgres postgres:16 psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
+          docker run -i --rm --network host -e PGPASSWORD=postgres postgres:17 psql -h 127.0.0.1 -U postgres -d triangle_combined_security -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
             if has_table_privilege('anon','public.orders','INSERT') or has_table_privilege('authenticated','public.orders','INSERT') then raise exception 'PR6/PR9 order INSERT privilege remains'; end if;
@@ -100,8 +184,181 @@ jobs:
             if not has_function_privilege('authenticated','public.is_driver()','EXECUTE') then raise exception 'PR8 authenticated cannot execute is_driver'; end if;
             if has_table_privilege('anon','public.profiles','UPDATE') or has_table_privilege('authenticated','public.profiles','UPDATE') then raise exception 'PR10 browser profile UPDATE remains'; end if;
             if not has_table_privilege('service_role','public.profiles','UPDATE') then raise exception 'profile-write service_role UPDATE missing'; end if;
-            if exists (select 1 from pg_tables t where t.schemaname='public' and (has_table_privilege('anon',format('public.%I',t.tablename),'INSERT') or has_table_privilege('anon',format('public.%I',t.tablename),'UPDATE') or has_table_privilege('anon',format('public.%I',t.tablename),'DELETE') or has_table_privilege('authenticated',format('public.%I',t.tablename),'INSERT') or has_table_privilege('authenticated',format('public.%I',t.tablename),'UPDATE') or has_table_privilege('authenticated',format('public.%I',t.tablename),'DELETE'))) then raise exception 'browser table DML remains'; end if;
+            if exists (select 1 from pg_class t join pg_namespace n on n.oid=t.relnamespace where n.nspname='public' and t.relkind in ('r','p') and (has_table_privilege('anon',t.oid,'INSERT') or has_table_privilege('anon',t.oid,'UPDATE') or has_table_privilege('anon',t.oid,'DELETE') or has_table_privilege('authenticated',t.oid,'INSERT') or has_table_privilege('authenticated',t.oid,'UPDATE') or has_table_privilege('authenticated',t.oid,'DELETE'))) then raise exception 'browser table DML remains'; end if;
             if not has_table_privilege('anon','public.products','SELECT') or not has_table_privilege('authenticated','public.orders','SELECT') then raise exception 'intended SELECT grants missing'; end if;
             if not has_table_privilege('service_role','public.products','INSERT') or not has_table_privilege('service_role','public.products','UPDATE') then raise exception 'service_role product writes missing'; end if;
           end $$;
           SQL
+
+
+  full-production-baseline-migration-chain:
+    name: Restore live baseline and apply all pending migrations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_full_chain
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_full_chain"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Prepare minimal Supabase-managed prerequisites
+        run: |
+          cat > /tmp/full-chain-prerequisites.sql <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          CREATE ROLE supabase_admin NOLOGIN;
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (
+            id uuid primary key,
+            email text,
+            raw_user_meta_data jsonb not null default '{}'::jsonb
+          );
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $function$
+            SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $function$;
+          CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $function$
+            SELECT coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user)
+          $function$;
+          CREATE SCHEMA storage;
+          CREATE TABLE storage.buckets (
+            id text primary key,
+            name text not null,
+            public boolean not null default false,
+            file_size_limit bigint,
+            allowed_mime_types text[]
+          );
+          CREATE TABLE storage.objects (
+            id uuid primary key default gen_random_uuid(),
+            bucket_id text references storage.buckets(id),
+            name text not null
+          );
+          ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+          SQL
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f /tmp/full-chain-prerequisites.sql
+          '
+      - name: Restore production-derived schema baseline
+        run: |
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f supabase/schema.sql
+          '
+      - name: Apply every pending migration in timestamp order
+        run: |
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            set -eu
+            count=0
+            for migration in /workspace/supabase/migrations/*.sql; do
+              echo "=== Applying $(basename "$migration") ==="
+              psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f "$migration"
+              count=$((count + 1))
+            done
+            test "$count" -eq 17
+            echo "Successfully applied $count timestamp-ordered migrations."
+          '
+      - name: Verify final security and lifecycle invariants
+        run: |
+          cat > /tmp/full-chain-verify.sql <<'SQL'
+          DO $verify$
+          BEGIN
+            IF has_table_privilege('anon','public.orders','INSERT')
+               OR has_table_privilege('authenticated','public.orders','INSERT')
+               OR has_table_privilege('anon','public.orders','TRUNCATE')
+               OR has_table_privilege('authenticated','public.orders','TRUNCATE') THEN
+              RAISE EXCEPTION 'Browser order write/TRUNCATE privileges remain';
+            END IF;
+            IF has_table_privilege('anon','public.profiles','UPDATE')
+               OR has_table_privilege('authenticated','public.profiles','UPDATE') THEN
+              RAISE EXCEPTION 'Browser profile UPDATE remains';
+            END IF;
+            IF NOT has_table_privilege('service_role','public.orders','INSERT')
+               OR NOT has_table_privilege('service_role','public.profiles','UPDATE') THEN
+              RAISE EXCEPTION 'Trusted service_role write path missing';
+            END IF;
+            IF has_function_privilege('anon','public.is_driver()','EXECUTE') THEN
+              RAISE EXCEPTION 'anon can execute is_driver';
+            END IF;
+            IF to_regprocedure('public.create_order_with_items(jsonb,jsonb)') IS NULL
+               OR to_regprocedure('public.cancel_order_by_driver(bigint,uuid,text,text)') IS NULL
+               OR to_regprocedure('public.cancel_order_by_customer(bigint,uuid,text)') IS NULL
+               OR to_regprocedure('public.adjust_inventory_stock(bigint,bigint,integer,text,text,uuid)') IS NULL
+               OR to_regprocedure('public.set_staff_role(uuid,uuid,text)') IS NULL THEN
+              RAISE EXCEPTION 'Expected atomic checkout/cancel/inventory/role RPC missing';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='sync_dine_in_table_state' AND NOT tgisinternal)
+               OR EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_orders_occupancy' AND NOT tgisinternal)
+               OR to_regprocedure('public.sync_table_occupancy()') IS NOT NULL THEN
+              RAISE EXCEPTION 'Dine-in lifecycle final state is incorrect';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM storage.buckets
+              WHERE id='menu-images' AND public=true
+                AND file_size_limit=3145728
+                AND allowed_mime_types=ARRAY['image/webp','image/gif']::text[]
+            ) THEN
+              RAISE EXCEPTION 'menu-images bucket configuration incorrect';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM pg_policies
+              WHERE schemaname='storage' AND tablename='objects'
+                AND policyname IN ('menu_images_admin_insert','menu_images_admin_update','menu_images_admin_delete')
+            ) THEN
+              RAISE EXCEPTION 'Legacy direct storage write policies remain';
+            END IF;
+          END
+          $verify$;
+          SQL
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_full_chain -v ON_ERROR_STOP=1 -f /tmp/full-chain-verify.sql
+          '
+      - name: Verify the one-file bootstrap bundle on a fresh database
+        run: |
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:17 createdb -h 127.0.0.1 -U postgres triangle_bootstrap
+          sed '/^CREATE ROLE /d' /tmp/full-chain-prerequisites.sql > /tmp/bootstrap-prerequisites.sql
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f /tmp/bootstrap-prerequisites.sql
+          '
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f supabase/bootstrap.sql
+          '
+          docker run --rm --network host -v /tmp:/tmp -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_bootstrap -v ON_ERROR_STOP=1 -f /tmp/full-chain-verify.sql
+          '
+
+  atomic-cancel-delete-stock-regression:
+    name: Atomic cancellation and legacy stock reconciliation regression
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: triangle_cancel_restore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d triangle_cancel_restore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Run atomic cancellation, deletion and legacy stock reconciliation tests
+        run: |
+          docker run --rm --network host -v "${{ github.workspace }}:/workspace" -w /workspace -e PGPASSWORD=postgres postgres:17 sh -ec '
+            psql -h 127.0.0.1 -U postgres -d triangle_cancel_restore -v ON_ERROR_STOP=1 -f supabase/tests/atomic-cancel-delete-stock.test.sql
+          '

@@ -13,17 +13,13 @@ revoke insert, update, delete, references, trigger
 revoke all on all sequences in schema public
   from public, anon, authenticated;
 
--- Future tables and sequences created by either schema owner must be closed by
--- default; an intentional public SELECT can be granted explicitly per table.
+-- Future tables and sequences created by postgres must be closed by default;
+-- an intentional public SELECT can be granted explicitly per table.
+-- supabase_admin owns separate platform-managed defaults that postgres cannot alter.
 alter default privileges for role postgres in schema public
-  revoke all on tables from public, anon, authenticated;
-alter default privileges for role supabase_admin in schema public
   revoke all on tables from public, anon, authenticated;
 alter default privileges for role postgres in schema public
   revoke all on sequences from public, anon, authenticated;
-alter default privileges for role supabase_admin in schema public
-  revoke all on sequences from public, anon, authenticated;
-
 do $$
 declare t record;
 begin

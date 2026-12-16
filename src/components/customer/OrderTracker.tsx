@@ -6,7 +6,7 @@ import { viewInvoice } from '../../lib/invoice';
 import { ORDER_STATUS_HINT, ORDER_STATUS_LABEL } from '../../lib/orderStatus';
 import { useLang } from '../../lib/i18n';
 import { isPushSupported, subscribeToPush } from '../../lib/push';
-import { fetchCustomerOrder } from '../../lib/api';
+import { fetchCustomerOrder } from '../../lib/customerApi';
 import CancelOrderButton from './CancelOrderButton';
 
 const STEPS: OrderStatus[] = ['pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'completed'];

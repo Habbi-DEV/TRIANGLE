@@ -27,7 +27,7 @@ create table public.orders (
   order_type text not null default 'takeaway',
   delivery_status text,
   driver_id uuid,
-  access_token text,
+  access_token uuid,
   created_at timestamptz not null default now(),
   cancel_reason text,
   cancelled_by text,
@@ -51,9 +51,9 @@ for each row execute function public.decrement_product_stock();
 
 insert into public.products(id,stock) values (1,100);
 insert into public.orders(id,status,access_token) values
- (1,'pending','customer-secret'),
- (2,'pending','valid-secret'),
- (3,'pending','expired-secret'),
+ (1,'pending','11111111-1111-4111-8111-111111111111'),
+ (2,'pending','22222222-2222-4222-8222-222222222222'),
+ (3,'pending','33333333-3333-4333-8333-333333333333'),
  (4,'preparing',null),
  (6,'pending',null),
  (7,'completed',null),
@@ -66,7 +66,7 @@ insert into public.order_items(order_id,product_id,quantity) values (1,1,2);
 do $test$
 declare result jsonb;
 begin
-  result := public.cancel_order_by_customer(1,'customer-secret','Customer changed mind');
+  result := public.cancel_order_by_customer(1,'11111111-1111-4111-8111-111111111111','Customer changed mind');
   if result->>'status' <> 'cancelled' then raise exception 'customer order status not cancelled'; end if;
   if (select stock from public.products where id=1) <> 100 then raise exception 'customer stock not restored'; end if;
   if (select stock_restored_at from public.orders where id=1) is null then raise exception 'customer restore claim missing'; end if;
@@ -76,7 +76,7 @@ end $test$;
 do $test$
 begin
   begin
-    perform public.cancel_order_by_customer(2,'wrong-token','test');
+    perform public.cancel_order_by_customer(2,'99999999-9999-4999-8999-999999999999','test');
     raise exception 'expected customer token rejection';
   exception when insufficient_privilege then null;
   end;
@@ -88,7 +88,7 @@ update public.orders set created_at=now()-interval '6 minutes' where id=3;
 do $test$
 begin
   begin
-    perform public.cancel_order_by_customer(3,'expired-secret','test');
+    perform public.cancel_order_by_customer(3,'33333333-3333-4333-8333-333333333333','test');
     raise exception 'expected expired window rejection';
   exception when sqlstate 'P0001' then null;
   end;
@@ -135,6 +135,109 @@ begin
   if (select stock from public.products where id=1) <> 94 then raise exception 'completed order was incorrectly restocked'; end if;
 end $test$;
 
+-- Legacy cancelled order with exact historical restore logs: delete without restocking twice.
+insert into public.orders(id,status) values (9,'cancelled');
+insert into public.order_items(order_id,product_id,quantity) values (9,1,3);
+update public.products set stock=stock+3 where id=1;
+insert into public.inventory_logs(product_id,change,reason,notes)
+values (1,3,'correction','Order #1009 cancelled — stock restored');
+do $test$
+begin
+  if not public.delete_order_and_restore_stock(9) then raise exception 'legacy restored order delete failed'; end if;
+  if (select stock from public.products where id=1) <> 94 then raise exception 'legacy restored order was restocked twice'; end if;
+end $test$;
+
+-- Legacy cancelled order with no item rows has nothing to restore and can be deleted.
+insert into public.orders(id,status) values (10,'cancelled');
+do $test$
+begin
+  if not public.delete_order_and_restore_stock(10) then raise exception 'empty legacy cancelled order delete failed'; end if;
+  if (select stock from public.products where id=1) <> 94 then raise exception 'empty legacy order changed stock'; end if;
+end $test$;
+
+-- Legacy cancelled order with a sale log but no cancellation restore log:
+-- restore exactly once before deletion.
+insert into public.orders(id,status) values (11,'cancelled');
+insert into public.order_items(order_id,product_id,quantity) values (11,1,2);
+do $test$
+begin
+  if not public.delete_order_and_restore_stock(11) then raise exception 'legacy sale-only order delete failed'; end if;
+  if exists(select 1 from public.orders where id=11) then raise exception 'legacy sale-only order was not deleted'; end if;
+  if (select stock from public.products where id=1) <> 94 then
+    raise exception 'legacy sale-only order stock was not restored exactly once';
+  end if;
+  if not exists(select 1 from public.inventory_logs where product_id=1 and change=2 and reason='correction' and notes like 'Order #1011 deleted by admin%') then
+    raise exception 'legacy sale-only restoration log missing';
+  end if;
+end $test$;
+
+-- Ambiguous legacy cancelled order with neither sale nor restoration evidence is blocked.
+insert into public.orders(id,status) values (12,'cancelled');
+insert into public.order_items(order_id,product_id,quantity) values (12,1,2);
+delete from public.inventory_logs where notes='Sold in order #1012';
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    perform public.delete_order_and_restore_stock(12);
+  exception when sqlstate 'P0001' then blocked := true;
+  end;
+  if not blocked then raise exception 'expected legacy stock reconciliation block'; end if;
+  if not exists(select 1 from public.orders where id=12 and status='cancelled') then
+    raise exception 'ambiguous legacy order was deleted';
+  end if;
+  if (select stock from public.products where id=1) <> 92 then
+    raise exception 'ambiguous legacy order changed stock';
+  end if;
+end $test$;
+
+-- Legacy cancelled order with item lines lacking product_id is ambiguous:
+-- block deletion rather than assume those historical lines consumed no stock.
+insert into public.orders(id,status) values (13,'cancelled');
+insert into public.order_items(order_id,product_id,quantity) values (13,null,1);
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    perform public.delete_order_and_restore_stock(13);
+  exception when sqlstate 'P0001' then blocked := true;
+  end;
+  if not blocked then raise exception 'expected NULL product_id reconciliation block'; end if;
+  if not exists(select 1 from public.orders where id=13 and status='cancelled') then
+    raise exception 'ambiguous NULL product_id order was deleted';
+  end if;
+  if not exists(select 1 from public.order_items where order_id=13 and product_id is null) then
+    raise exception 'ambiguous NULL product_id line was deleted';
+  end if;
+  if (select stock from public.products where id=1) <> 92 then
+    raise exception 'ambiguous NULL product_id order changed stock';
+  end if;
+end $test$;
+
+
+-- Cancellation of a legacy order with NULL product_id must fail atomically.
+-- The order status and stock-restoration marker must remain unchanged.
+insert into public.orders(id,status) values (14,'pending');
+insert into public.order_items(order_id,product_id,quantity) values (14,null,1);
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    perform public.cancel_order_by_staff(14,'pending');
+  exception when sqlstate 'P0001' then blocked := true;
+  end;
+  if not blocked then raise exception 'expected cancellation reconciliation block'; end if;
+  if not exists(select 1 from public.orders where id=14 and status='pending' and stock_restored_at is null) then
+    raise exception 'ambiguous NULL product_id cancellation changed order state';
+  end if;
+  if not exists(select 1 from public.order_items where order_id=14 and product_id is null) then
+    raise exception 'ambiguous cancellation removed order line';
+  end if;
+  if (select stock from public.products where id=1) <> 92 then
+    raise exception 'ambiguous cancellation changed product stock';
+  end if;
+end $test$;
+
 -- A restore-log failure rolls the cancellation state transition and stock changes back.
 insert into public.order_items(order_id,product_id,quantity) values (8,1,2);
 create function public.fail_restore_log() returns trigger language plpgsql as
@@ -156,7 +259,7 @@ begin
     if sqlerrm = 'expected injected restore failure' then raise; end if;
   end;
   if (select status from public.orders where id=8) <> 'pending' then raise exception 'failed restore left cancelled status'; end if;
-  if (select stock from public.products where id=1) <> 92 then raise exception 'failed restore changed stock'; end if;
+  if (select stock from public.products where id=1) <> 90 then raise exception 'failed restore changed stock'; end if;
   if (select stock_restored_at from public.orders where id=8) is not null then raise exception 'failed restore left claim timestamp'; end if;
 end $test$;
 

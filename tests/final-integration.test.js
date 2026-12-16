@@ -34,6 +34,23 @@ test('product endpoint preserves atomic inventory and public stock redaction', (
   assert.match(source, /\.\.\.\(isStaffCall \? p : rest\)/);
 });
 
+
+test('product variant PUT checks scoped Supabase errors and never reads an undefined error variable', () => {
+  const source = readFileSync('api/products.js', 'utf8');
+  const start = source.indexOf('async function handleProductVariants');
+  const end = source.indexOf('async function handleProductImages', start);
+  assert.ok(start >= 0 && end > start, 'variant handler boundaries exist');
+  const handler = source.slice(start, end);
+  const putStart = handler.indexOf("if (req.method === 'PUT')");
+  const deleteStart = handler.indexOf("if (req.method === 'DELETE')", putStart);
+  assert.ok(putStart >= 0 && deleteStart > putStart, 'variant PUT boundaries exist');
+  const putHandler = handler.slice(putStart, deleteStart);
+  assert.match(putHandler, /if \(updated\.error\)/);
+  assert.match(putHandler, /if \(stockResult\.error\)/);
+  assert.match(putHandler, /if \(refreshed\.error\)/);
+  assert.doesNotMatch(putHandler, /if \(error\)\s*\{/);
+});
+
 test('schema endpoint remains admin-only and non-cacheable', () => {
   const source = readFileSync('api/settings.js', 'utf8');
   assert.match(source, /req\.query\?\.schema === '1'/);

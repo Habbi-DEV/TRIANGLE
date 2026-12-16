@@ -197,10 +197,6 @@ async function handleProductVariants(req, res) {
       if (refreshed.error) return internalError(res, refreshed.error, 'product-variants PUT refresh');
       data = refreshed.data;
     }
-    if (error) {
-      if (error.code === '23505') return res.status(409).json({ error: 'A size with this name already exists on this product' });
-      return internalError(res, error, 'product-variants PUT');
-    }
     await audit(supabase, { actorId: staff.id, action: 'product_variant.update', entity: 'product_variants', entityId: vid, meta: { fields: [...Object.keys(fields), ...(targetStock != null ? ['stock'] : [])] } });
     return res.status(200).json(data);
   }

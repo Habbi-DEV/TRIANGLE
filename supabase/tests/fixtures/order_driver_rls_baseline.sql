@@ -67,9 +67,6 @@ grant all on all sequences in schema public to anon, authenticated, service_role
 
 alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;
-alter default privileges for role supabase_admin in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges for role supabase_admin in schema public grant all on sequences to anon, authenticated, service_role;
-
 create function public.is_admin() returns boolean language sql stable security definer set search_path=public as $$
   select exists(select 1 from public.profiles p where p.id=auth.uid() and p.role='admin')
 $$;
