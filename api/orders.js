@@ -204,7 +204,7 @@ export default async function handler(req, res) {
         }
 
         const createdAtMs = new Date(existing.created_at).getTime();
-        if (!Number.isFinite(createdAtMs) || Date.now() - createdAtMs > CANCEL_WINDOW_MS) {
+        if (!Number.isFinite(createdAtMs) || Date.now() - createdAtMs >= CANCEL_WINDOW_MS) {
           return res.status(409).json({
             error: 'The 5-minute cancellation window for this order has expired.',
             status: existing.status, expired: true,
