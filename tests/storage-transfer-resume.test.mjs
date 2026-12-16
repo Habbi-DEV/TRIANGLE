@@ -102,3 +102,40 @@ test('dry-run verifies existing objects but never uploads missing objects', asyn
   assert.equal(io.uploads.length, 0);
   assert.equal(io.qa.size, 1);
 });
+
+test('rejects an unexpected QA path before uploading any source object', async () => {
+  const io = harness();
+  await assert.rejects(
+    transferObjects({
+      sourceFiles: inventory,
+      qaFiles: [{ path: 'Unexpected/extra.webp', size: 3, mime: 'image/webp' }],
+      ...io,
+      hash,
+      apply: true,
+    }),
+    /Unexpected QA object path/,
+  );
+  assert.equal(io.uploads.length, 0);
+  assert.equal(io.qa.size, 0);
+});
+
+test('detects corrupted bytes immediately after a new QA upload', async () => {
+  const io = harness();
+  await assert.rejects(
+    transferObjects({
+      sourceFiles: [inventory[0]],
+      qaFiles: [],
+      ...io,
+      hash,
+      apply: true,
+      uploadQa: async (path) => {
+        io.uploads.push(path);
+        io.qa.set(path, Buffer.from('corrupt'));
+      },
+    }),
+    /SHA-256 verification failed/,
+  );
+  assert.equal(io.uploads.length, 1);
+  assert.deepEqual(io.qa.get(files[0].path), Buffer.from('corrupt'));
+});
+
