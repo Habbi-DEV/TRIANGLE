@@ -1,0 +1,76 @@
+name: Transfer Production Storage images to QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run dry-run first. Apply copies files to QA only."
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - apply
+        default: dry-run
+      confirmation:
+        description: 'For apply only, enter exactly: COPY_PRODUCTION_IMAGES_TO_QA'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: triangle-production-to-qa-storage-transfer
+  cancel-in-progress: false
+
+jobs:
+  transfer:
+    name: Preflight or copy menu-images to QA
+    if: github.ref == 'refs/heads/integration/lazy-load-on-security-pwa'
+    environment: supabase-qa-storage-transfer
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Validate mode and explicit apply confirmation
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [ "$MODE" = "apply" ] && [ "$CONFIRMATION" != "COPY_PRODUCTION_IMAGES_TO_QA" ]; then
+            echo "::error::Apply requires the exact confirmation phrase."
+            exit 1
+          fi
+
+      - name: Check out the reviewed transfer branch
+        uses: actions/checkout@v4
+        with:
+          ref: integration/lazy-load-on-security-pwa
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Preflight or copy and verify QA objects
+        env:
+          MODE: ${{ inputs.mode }}
+          SOURCE_SUPABASE_URL: ${{ secrets.SOURCE_SUPABASE_URL }}
+          SOURCE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SOURCE_SUPABASE_SERVICE_ROLE_KEY }}
+          QA_SUPABASE_URL: ${{ secrets.QA_SUPABASE_URL }}
+          QA_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.QA_SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          for name in SOURCE_SUPABASE_URL SOURCE_SUPABASE_SERVICE_ROLE_KEY QA_SUPABASE_URL QA_SUPABASE_SERVICE_ROLE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing protected GitHub Environment secret: $name"
+              exit 1
+            fi
+          done
+          if [ "$MODE" = "apply" ]; then
+            node scripts/transfer-storage-to-qa.mjs --apply
+          else
+            node scripts/transfer-storage-to-qa.mjs
+          fi
