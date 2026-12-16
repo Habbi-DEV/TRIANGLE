@@ -5,8 +5,8 @@
  * Apply:   node scripts/transfer-storage-to-qa.mjs --apply
  *
  * This script NEVER changes database URLs or writes to the source project.
- * It requires an empty destination bucket and rejects files that violate QA
- * bucket MIME/size limits before uploading anything.
+ * It requires an empty destination bucket and validates against the actual QA
+ * bucket configuration before uploading anything.
  */
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
@@ -14,8 +14,7 @@ import { createHash } from 'node:crypto';
 const BUCKET = 'menu-images';
 const PAGE_SIZE = 100;
 const APPLY = process.argv.includes('--apply');
-const MAX_FILE_BYTES = 3 * 1024 * 1024;
-const ALLOWED_MIME = new Set(['image/webp', 'image/gif']);
+const EMPTY_FOLDER_MARKER = '.emptyFolderPlaceholder';
 
 function required(name) {
   const value = process.env[name];
@@ -36,11 +35,18 @@ async function listAll(storage, prefix = '') {
     for (const item of page) {
       const path = prefix ? prefix + '/' + item.name : item.name;
       if (item.id) {
-        files.push({
-          path,
-          size: Number(item.metadata?.size ?? 0),
-          mime: String(item.metadata?.mimetype ?? item.metadata?.contentType ?? '').toLowerCase(),
-        });
+        const size = Number(item.metadata?.size ?? item.metadata?.contentLength ?? 0);
+        const mime = String(
+          item.metadata?.mimetype ?? item.metadata?.contentType ?? item.metadata?.content_type ?? ''
+        ).toLowerCase();
+
+        // Supabase may retain zero-byte folder markers as storage objects.
+        // Ignore only the known marker filename when it is genuinely empty.
+        if (item.name === EMPTY_FOLDER_MARKER && size === 0) {
+          console.log('IGNORED empty folder marker: ' + path);
+          continue;
+        }
+        files.push({ path, size, mime });
       } else {
         files.push(...await listAll(storage, path));
       }
@@ -77,14 +83,26 @@ async function main() {
     throw new Error('QA bucket is not empty (' + qaFiles.length + ' objects). Refusing to overwrite or mix data.');
   }
 
+  // The Storage API may expose these fields in camelCase or snake_case,
+  // depending on the installed client version. Fail closed if either is absent.
+  const bucketFileSizeLimit = Number(qaBucket.fileSizeLimit ?? qaBucket.file_size_limit);
+  const bucketAllowedMimeTypes = qaBucket.allowedMimeTypes ?? qaBucket.allowed_mime_types;
+  if (!Number.isFinite(bucketFileSizeLimit) || bucketFileSizeLimit <= 0) {
+    throw new Error('QA bucket file size limit is missing or invalid; refusing to continue.');
+  }
+  if (!Array.isArray(bucketAllowedMimeTypes) || bucketAllowedMimeTypes.length === 0) {
+    throw new Error('QA bucket allowed MIME types are missing or invalid; refusing to continue.');
+  }
+  const allowedMime = new Set(bucketAllowedMimeTypes.map((value) => String(value).toLowerCase()));
+
   const totalBytes = sourceFiles.reduce((sum, f) => sum + f.size, 0);
   const incompatible = sourceFiles.filter((f) =>
-    !ALLOWED_MIME.has(f.mime) || f.size <= 0 || f.size > MAX_FILE_BYTES
+    !allowedMime.has(f.mime) || f.size <= 0 || f.size > bucketFileSizeLimit
   );
-  console.log('Source objects: ' + sourceFiles.length);
+  console.log('Source objects (excluding empty folder markers): ' + sourceFiles.length);
   console.log('Total bytes: ' + totalBytes);
-  console.log('QA bucket limit: ' + qaBucket.fileSizeLimit + ' bytes');
-  console.log('QA allowed MIME types: ' + JSON.stringify(qaBucket.allowedMimeTypes));
+  console.log('QA bucket limit: ' + bucketFileSizeLimit + ' bytes');
+  console.log('QA allowed MIME types: ' + JSON.stringify([...allowedMime]));
   console.log('Destination objects before transfer: ' + qaFiles.length);
 
   if (incompatible.length) {
@@ -92,15 +110,8 @@ async function main() {
     for (const f of incompatible) console.error('BLOCKED ' + f.path + ' | ' + f.mime + ' | ' + f.size + ' bytes');
     throw new Error(incompatible.length + ' objects do not satisfy QA constraints.');
   }
-  if (qaBucket.fileSizeLimit && sourceFiles.some((f) => f.size > qaBucket.fileSizeLimit)) {
-    throw new Error('At least one source file exceeds the configured QA bucket size limit.');
-  }
-  if (qaBucket.allowedMimeTypes?.length &&
-      sourceFiles.some((f) => !qaBucket.allowedMimeTypes.includes(f.mime))) {
-    throw new Error('At least one source MIME type is not allowed by QA bucket configuration.');
-  }
 
-  console.log('Preflight passed: every source object meets the QA bucket constraints.');
+  console.log('Preflight passed: every source object meets the actual QA bucket constraints.');
   if (!APPLY) {
     console.log('Dry run complete. No files copied; source and QA remain unchanged.');
     return;
@@ -137,8 +148,10 @@ async function main() {
     throw new Error('Final object count mismatch: source=' + sourceFiles.length + ', QA=' + finalFiles.length);
   }
   const sourcePaths = new Set(sourceFiles.map((f) => f.path));
-  const missing = finalFiles.filter((f) => !sourcePaths.has(f.path));
-  if (missing.length) throw new Error('Unexpected QA object paths: ' + missing.map((f) => f.path).join(', '));
+  const unexpected = finalFiles.filter((f) => !sourcePaths.has(f.path));
+  if (unexpected.length) {
+    throw new Error('Unexpected QA object paths: ' + unexpected.map((f) => f.path).join(', '));
+  }
 
   console.log('TRANSFER VERIFIED: ' + copied + ' objects, ' + totalBytes + ' source bytes.');
   console.log('No database records or image URLs were modified.');
