@@ -35,8 +35,9 @@ async function listAll(storage, prefix = '') {
     const page = data || [];
     for (const item of page) {
       const path = prefix ? prefix + '/' + item.name : item.name;
-      if (item.id) {
-        const size = Number(item.metadata?.size ?? item.metadata?.contentLength ?? 0);
+      if (item.id !== null && item.id !== undefined) {
+        const rawSize = item.metadata?.size ?? item.metadata?.contentLength;
+        const size = rawSize === undefined || rawSize === null ? Number.NaN : Number(rawSize);
         const mime = String(
           item.metadata?.mimetype ?? item.metadata?.contentType ?? item.metadata?.content_type ?? ''
         ).toLowerCase();
@@ -94,10 +95,24 @@ async function main() {
   const allowedMime = new Set(bucketAllowedMimeTypes.map((value) => String(value).toLowerCase()));
   const totalBytes = sourceFiles.reduce((sum, file) => sum + file.size, 0);
   const incompatible = sourceFiles.filter((file) =>
-    !allowedMime.has(file.mime) || file.size <= 0 || file.size > bucketFileSizeLimit
+    !allowedMime.has(file.mime) || !Number.isSafeInteger(file.size) ||
+    file.size <= 0 || file.size > bucketFileSizeLimit
   );
+  const hasDuplicatePaths = (files) => {
+    const paths = new Set();
+    for (const file of files) {
+      if (paths.has(file.path)) return true;
+      paths.add(file.path);
+    }
+    return false;
+  };
+  if (hasDuplicatePaths(sourceFiles)) {
+    throw new Error('Production listing contains duplicate object paths; refusing to continue.');
+  }
+  if (hasDuplicatePaths(qaFiles)) {
+    throw new Error('QA listing contains duplicate object paths; refusing to continue.');
+  }
   const sourceByPath = new Map(sourceFiles.map((file) => [file.path, file]));
-  const qaByPath = new Map(qaFiles.map((file) => [file.path, file]));
   const unexpected = qaFiles.filter((file) => !sourceByPath.has(file.path));
 
   console.log('Source objects (excluding empty folder markers): ' + sourceFiles.length);
