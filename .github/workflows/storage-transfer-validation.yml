@@ -1,0 +1,48 @@
+name: Storage transfer code checks
+
+on:
+  pull_request:
+    paths:
+      - "scripts/transfer-storage-to-qa.mjs"
+      - "scripts/storage-transfer-core.mjs"
+      - "tests/storage-transfer-resume.test.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/storage-transfer-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-transfer-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate transfer script and project build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check transfer script syntax
+        run: |
+          node --check scripts/transfer-storage-to-qa.mjs
+          node --check scripts/storage-transfer-core.mjs
+          node --check tests/storage-transfer-resume.test.mjs
+
+      - name: Test resumable transfer behavior
+        run: npm run test:storage-transfer
+
+      - name: Build project
+        run: npm run build
