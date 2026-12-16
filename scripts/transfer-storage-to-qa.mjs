@@ -11,6 +11,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
+import { transferObjects } from './storage-transfer-core.mjs';
 
 const BUCKET = 'menu-images';
 const PAGE_SIZE = 100;
@@ -131,57 +132,28 @@ async function main() {
       unexpected.map((file) => file.path).join(', '));
   }
 
-  // Validate every existing QA object before making any new upload. This makes
-  // reruns safe after interruption and prevents silently accepting collisions.
-  const alreadyVerified = new Set();
-  for (const qaFile of qaFiles) {
-    const sourceFile = sourceByPath.get(qaFile.path);
-    if (qaFile.size !== sourceFile.size || qaFile.mime !== sourceFile.mime) {
-      throw new Error('Existing QA metadata conflicts with Production for ' + qaFile.path +
-        '; no new files were uploaded.');
-    }
-    const [sourceBytes, qaBytes] = await Promise.all([
-      downloadBytes(source.storage, sourceFile.path, 'Production'),
-      downloadBytes(qa.storage, qaFile.path, 'QA'),
-    ]);
-    if (sourceBytes.length !== sourceFile.size || qaBytes.length !== sourceBytes.length ||
-        sha256(qaBytes) !== sha256(sourceBytes)) {
-      throw new Error('Existing QA object does not match Production: ' + qaFile.path +
-        '; no new files were uploaded.');
-    }
-    alreadyVerified.add(qaFile.path);
-    console.log('ALREADY PRESENT + VERIFIED ' + qaFile.path);
-  }
-
-  console.log('Preflight passed: all Production objects meet QA constraints.');
-  console.log('Existing QA objects verified for safe resume: ' + alreadyVerified.size);
+  const transferResult = await transferObjects({
+    sourceFiles,
+    qaFiles,
+    apply: APPLY,
+    hash: sha256,
+    log: (message) => console.log(message),
+    downloadSource: (path) => downloadBytes(source.storage, path, 'Production'),
+    downloadQa: (path, label = 'QA') => downloadBytes(qa.storage, path, label),
+    uploadQa: async (path, bytes, mime) => {
+      const result = await qa.storage.from(BUCKET).upload(path, bytes, {
+        contentType: mime,
+        cacheControl: '3600',
+        upsert: false,
+      });
+      if (result.error) throw new Error('QA upload failed for ' + path + ': ' + result.error.message);
+    },
+  });
+  const copied = transferResult.copied;
+  const alreadyVerified = transferResult.alreadyVerified;
   if (!APPLY) {
     console.log('Dry run complete. No files copied; source and QA remain unchanged.');
     return;
-  }
-
-  let copied = 0;
-  for (const file of sourceFiles) {
-    if (alreadyVerified.has(file.path)) continue;
-    const bytes = await downloadBytes(source.storage, file.path, 'Production');
-    if (bytes.length !== file.size) {
-      throw new Error('Production size changed during transfer for ' + file.path);
-    }
-    const digest = sha256(bytes);
-    const upload = await qa.storage.from(BUCKET).upload(file.path, bytes, {
-      contentType: file.mime,
-      cacheControl: '3600',
-      upsert: false,
-    });
-    if (upload.error) {
-      throw new Error('QA upload failed for ' + file.path + ': ' + upload.error.message);
-    }
-    const qaBytes = await downloadBytes(qa.storage, file.path, 'QA verification');
-    if (qaBytes.length !== bytes.length || sha256(qaBytes) !== digest) {
-      throw new Error('SHA-256 verification failed for ' + file.path);
-    }
-    copied++;
-    console.log('COPIED + VERIFIED ' + file.path + ' (' + bytes.length + ' bytes)');
   }
 
   const finalFiles = await listAll(qa.storage);
