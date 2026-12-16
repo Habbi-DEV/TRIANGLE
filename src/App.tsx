@@ -25,7 +25,6 @@ import { loadSettings } from './lib/settings';
 import UpdatePrompt from './components/UpdatePrompt';
 import BrandApplier from './components/BrandApplier';
 const StaffAuthLayout = lazy(() => import('./components/StaffAuthLayout'));
-const QaConnectionCheck = lazy(() => import('./pages/QaConnectionCheck'));
 
 export default function App() {
   // Loaded once at the root so money() (used on both the public e-menu and
@@ -48,8 +47,6 @@ export default function App() {
       <BrowserRouter>
         <Suspense fallback={<div className="p-6 text-center">Chargement…</div>}>
         <Routes>
-          {/* Temporary read-only browser-to-QA database diagnostic. */}
-          <Route path="/__qa-check" element={<QaConnectionCheck />} />
           {/* Customer-facing e-menu stays outside the staff auth bundle. */}
           <Route path="/" element={<MenuPage />} />
           <Route element={<StaffAuthLayout />}>
