@@ -42,7 +42,7 @@ jobs:
           node --check tests/storage-transfer-resume.test.mjs
 
       - name: Test resumable transfer behavior
-        run: npm test
+        run: npm run test:storage-transfer
 
       - name: Build project
         run: npm run build
