@@ -26,7 +26,6 @@ concurrency:
 jobs:
   transfer:
     name: Preflight or copy menu-images to QA
-    if: github.ref == 'refs/heads/integration/lazy-load-on-security-pwa'
     environment: supabase-qa-storage-transfer
     runs-on: ubuntu-latest
     timeout-minutes: 45
