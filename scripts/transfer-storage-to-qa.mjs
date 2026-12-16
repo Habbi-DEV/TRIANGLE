@@ -5,8 +5,9 @@
  * Apply:   node scripts/transfer-storage-to-qa.mjs --apply
  *
  * This script NEVER changes database URLs or writes to the source project.
- * It requires an empty destination bucket and validates against the actual QA
- * bucket configuration before uploading anything.
+ * It validates the actual QA bucket configuration before uploading anything.
+ * Apply is resumable: already-present objects are skipped only after their
+ * bytes are verified against Production. Conflicts abort before new uploads.
  */
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
@@ -39,9 +40,6 @@ async function listAll(storage, prefix = '') {
         const mime = String(
           item.metadata?.mimetype ?? item.metadata?.contentType ?? item.metadata?.content_type ?? ''
         ).toLowerCase();
-
-        // Supabase may retain zero-byte folder markers as storage objects.
-        // Ignore only the known marker filename when it is genuinely empty.
         if (item.name === EMPTY_FOLDER_MARKER && size === 0) {
           console.log('IGNORED empty folder marker: ' + path);
           continue;
@@ -57,6 +55,11 @@ async function listAll(storage, prefix = '') {
 }
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
+}
+async function downloadBytes(storage, path, label) {
+  const result = await storage.from(BUCKET).download(path);
+  if (result.error) throw new Error(label + ' download failed for ' + path + ': ' + result.error.message);
+  return Buffer.from(await result.data.arrayBuffer());
 }
 async function main() {
   const sourceUrl = required('SOURCE_SUPABASE_URL');
@@ -79,12 +82,7 @@ async function main() {
   if (qaBucketResult.error) throw new Error('Cannot inspect QA bucket: ' + qaBucketResult.error.message);
   const qaBucket = qaBucketResult.data;
   if (!qaBucket) throw new Error('QA bucket was not found: ' + BUCKET);
-  if (qaFiles.length) {
-    throw new Error('QA bucket is not empty (' + qaFiles.length + ' objects). Refusing to overwrite or mix data.');
-  }
 
-  // The Storage API may expose these fields in camelCase or snake_case,
-  // depending on the installed client version. Fail closed if either is absent.
   const bucketFileSizeLimit = Number(qaBucket.fileSizeLimit ?? qaBucket.file_size_limit);
   const bucketAllowedMimeTypes = qaBucket.allowedMimeTypes ?? qaBucket.allowed_mime_types;
   if (!Number.isFinite(bucketFileSizeLimit) || bucketFileSizeLimit <= 0) {
@@ -94,11 +92,14 @@ async function main() {
     throw new Error('QA bucket allowed MIME types are missing or invalid; refusing to continue.');
   }
   const allowedMime = new Set(bucketAllowedMimeTypes.map((value) => String(value).toLowerCase()));
-
-  const totalBytes = sourceFiles.reduce((sum, f) => sum + f.size, 0);
-  const incompatible = sourceFiles.filter((f) =>
-    !allowedMime.has(f.mime) || f.size <= 0 || f.size > bucketFileSizeLimit
+  const totalBytes = sourceFiles.reduce((sum, file) => sum + file.size, 0);
+  const incompatible = sourceFiles.filter((file) =>
+    !allowedMime.has(file.mime) || file.size <= 0 || file.size > bucketFileSizeLimit
   );
+  const sourceByPath = new Map(sourceFiles.map((file) => [file.path, file]));
+  const qaByPath = new Map(qaFiles.map((file) => [file.path, file]));
+  const unexpected = qaFiles.filter((file) => !sourceByPath.has(file.path));
+
   console.log('Source objects (excluding empty folder markers): ' + sourceFiles.length);
   console.log('Total bytes: ' + totalBytes);
   console.log('QA bucket limit: ' + bucketFileSizeLimit + ' bytes');
@@ -106,12 +107,39 @@ async function main() {
   console.log('Destination objects before transfer: ' + qaFiles.length);
 
   if (incompatible.length) {
-    console.error('Preflight failed. No objects were uploaded. Incompatible source objects:');
-    for (const f of incompatible) console.error('BLOCKED ' + f.path + ' | ' + f.mime + ' | ' + f.size + ' bytes');
+    console.error('Preflight failed. Incompatible source objects:');
+    for (const file of incompatible) console.error('BLOCKED ' + file.path + ' | ' + file.mime + ' | ' + file.size + ' bytes');
     throw new Error(incompatible.length + ' objects do not satisfy QA constraints.');
   }
+  if (unexpected.length) {
+    throw new Error('QA contains unexpected object paths; refusing to modify it: ' +
+      unexpected.map((file) => file.path).join(', '));
+  }
 
-  console.log('Preflight passed: every source object meets the actual QA bucket constraints.');
+  // Validate every existing QA object before making any new upload. This makes
+  // reruns safe after interruption and prevents silently accepting collisions.
+  const alreadyVerified = new Set();
+  for (const qaFile of qaFiles) {
+    const sourceFile = sourceByPath.get(qaFile.path);
+    if (qaFile.size !== sourceFile.size || qaFile.mime !== sourceFile.mime) {
+      throw new Error('Existing QA metadata conflicts with Production for ' + qaFile.path +
+        '; no new files were uploaded.');
+    }
+    const [sourceBytes, qaBytes] = await Promise.all([
+      downloadBytes(source.storage, sourceFile.path, 'Production'),
+      downloadBytes(qa.storage, qaFile.path, 'QA'),
+    ]);
+    if (sourceBytes.length !== sourceFile.size || qaBytes.length !== sourceBytes.length ||
+        sha256(qaBytes) !== sha256(sourceBytes)) {
+      throw new Error('Existing QA object does not match Production: ' + qaFile.path +
+        '; no new files were uploaded.');
+    }
+    alreadyVerified.add(qaFile.path);
+    console.log('ALREADY PRESENT + VERIFIED ' + qaFile.path);
+  }
+
+  console.log('Preflight passed: all Production objects meet QA constraints.');
+  console.log('Existing QA objects verified for safe resume: ' + alreadyVerified.size);
   if (!APPLY) {
     console.log('Dry run complete. No files copied; source and QA remain unchanged.');
     return;
@@ -119,11 +147,10 @@ async function main() {
 
   let copied = 0;
   for (const file of sourceFiles) {
-    const download = await source.storage.from(BUCKET).download(file.path);
-    if (download.error) throw new Error('Download failed for ' + file.path + ': ' + download.error.message);
-    const bytes = Buffer.from(await download.data.arrayBuffer());
+    if (alreadyVerified.has(file.path)) continue;
+    const bytes = await downloadBytes(source.storage, file.path, 'Production');
     if (bytes.length !== file.size) {
-      throw new Error('Source size changed during transfer for ' + file.path);
+      throw new Error('Production size changed during transfer for ' + file.path);
     }
     const digest = sha256(bytes);
     const upload = await qa.storage.from(BUCKET).upload(file.path, bytes, {
@@ -131,11 +158,10 @@ async function main() {
       cacheControl: '3600',
       upsert: false,
     });
-    if (upload.error) throw new Error('QA upload failed for ' + file.path + ': ' + upload.error.message);
-
-    const verify = await qa.storage.from(BUCKET).download(file.path);
-    if (verify.error) throw new Error('QA verification download failed for ' + file.path + ': ' + verify.error.message);
-    const qaBytes = Buffer.from(await verify.data.arrayBuffer());
+    if (upload.error) {
+      throw new Error('QA upload failed for ' + file.path + ': ' + upload.error.message);
+    }
+    const qaBytes = await downloadBytes(qa.storage, file.path, 'QA verification');
     if (qaBytes.length !== bytes.length || sha256(qaBytes) !== digest) {
       throw new Error('SHA-256 verification failed for ' + file.path);
     }
@@ -145,15 +171,20 @@ async function main() {
 
   const finalFiles = await listAll(qa.storage);
   if (finalFiles.length !== sourceFiles.length) {
-    throw new Error('Final object count mismatch: source=' + sourceFiles.length + ', QA=' + finalFiles.length);
+    throw new Error('Final object count mismatch: source=' + sourceFiles.length +
+      ', QA=' + finalFiles.length + '. Rerun apply to safely resume after reviewing the error.');
   }
-  const sourcePaths = new Set(sourceFiles.map((f) => f.path));
-  const unexpected = finalFiles.filter((f) => !sourcePaths.has(f.path));
-  if (unexpected.length) {
-    throw new Error('Unexpected QA object paths: ' + unexpected.map((f) => f.path).join(', '));
+  const finalByPath = new Map(finalFiles.map((file) => [file.path, file]));
+  for (const sourceFile of sourceFiles) {
+    const finalFile = finalByPath.get(sourceFile.path);
+    if (!finalFile || finalFile.size !== sourceFile.size || finalFile.mime !== sourceFile.mime) {
+      throw new Error('Final QA inventory mismatch for ' + sourceFile.path +
+        '. Rerun apply to safely resume after reviewing the error.');
+    }
   }
 
-  console.log('TRANSFER VERIFIED: ' + copied + ' objects, ' + totalBytes + ' source bytes.');
+  console.log('TRANSFER VERIFIED: ' + sourceFiles.length + ' objects, ' + totalBytes +
+    ' source bytes; newly copied=' + copied + ', safely resumed=' + alreadyVerified.size + '.');
   console.log('No database records or image URLs were modified.');
 }
 main().catch((error) => {
