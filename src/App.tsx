@@ -25,6 +25,7 @@ import { loadSettings } from './lib/settings';
 import UpdatePrompt from './components/UpdatePrompt';
 import BrandApplier from './components/BrandApplier';
 const StaffAuthLayout = lazy(() => import('./components/StaffAuthLayout'));
+const QABrowserConnectionCheck = lazy(() => import('./pages/QABrowserConnectionCheck'));
 
 export default function App() {
   // Loaded once at the root so money() (used on both the public e-menu and
@@ -88,6 +89,7 @@ export default function App() {
           </Route>
 
           </Route>
+          <Route path="/__qa-connection" element={<QABrowserConnectionCheck />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
